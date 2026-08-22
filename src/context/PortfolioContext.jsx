@@ -5,34 +5,45 @@ import {
   updateAlbumInFirestore, 
   deleteAlbumFromFirestore, 
   reorderAlbumsInFirestore, 
-  resetDatabaseToDefaults 
+  resetDatabaseToDefaults,
+  fetchVideosFromFirestore,
+  createVideoInFirestore,
+  updateVideoInFirestore,
+  deleteVideoFromFirestore,
+  reorderVideosInFirestore
 } from '../services/portfolioService';
 
 const PortfolioContext = createContext(null);
 
 export function PortfolioProvider({ children }) {
   const [albums, setAlbums] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Load portfolios on mount
+  // Load portfolios and videos on mount
   useEffect(() => {
-    const fetchPortfolios = async () => {
+    const fetchData = async () => {
       setLoading(true);
       try {
-        const joinedAlbums = await fetchAlbumsFromFirestore();
+        const [joinedAlbums, fetchedVideos] = await Promise.all([
+          fetchAlbumsFromFirestore(),
+          fetchVideosFromFirestore()
+        ]);
         setAlbums(joinedAlbums);
+        setVideos(fetchedVideos);
         setError(null);
       } catch (err) {
-        console.error("Error fetching portfolios:", err);
+        console.error("Error fetching database content:", err);
         setError(err.message || "Failed to load database content.");
         setAlbums([]);
+        setVideos([]);
       } finally {
         setLoading(false);
       }
     };
 
-    fetchPortfolios();
+    fetchData();
   }, []);
 
   // Add a new album
@@ -96,6 +107,64 @@ export function PortfolioProvider({ children }) {
     }
   };
 
+  // --- VIDEO HANDLERS ---
+  const addVideo = async (videoInput) => {
+    setLoading(true);
+    try {
+      const newVid = await createVideoInFirestore(videoInput, videos);
+      setVideos((prev) => [...prev, newVid]);
+      return newVid;
+    } catch (err) {
+      console.error("Error adding new video:", err);
+      setError("Failed to add video.");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateVideo = async (videoId, updatedFields) => {
+    setLoading(true);
+    try {
+      const updatedVid = await updateVideoInFirestore(videoId, updatedFields, videos);
+      setVideos((prev) => prev.map(v => v.id === videoId ? updatedVid : v));
+    } catch (err) {
+      console.error("Error updating video:", err);
+      setError("Failed to update video.");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteVideo = async (videoId) => {
+    setLoading(true);
+    try {
+      const updatedVideos = await deleteVideoFromFirestore(videoId, videos);
+      setVideos(updatedVideos);
+    } catch (err) {
+      console.error("Error deleting video:", err);
+      setError("Failed to delete video.");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reorderVideos = async (newOrderedVideos) => {
+    setLoading(true);
+    try {
+      const updatedVideos = await reorderVideosInFirestore(newOrderedVideos);
+      setVideos(updatedVideos);
+    } catch (err) {
+      console.error("Error reordering videos:", err);
+      setError("Failed to reorder videos.");
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Reset database back to original defaults
   const resetToDefaultData = async () => {
     setLoading(true);
@@ -116,6 +185,7 @@ export function PortfolioProvider({ children }) {
     <PortfolioContext.Provider
       value={{
         albums,
+        videos,
         loading,
         error,
         isDemoMode: false,
@@ -123,6 +193,10 @@ export function PortfolioProvider({ children }) {
         updateAlbum,
         deleteAlbum,
         reorderAlbums,
+        addVideo,
+        updateVideo,
+        deleteVideo,
+        reorderVideos,
         resetToDefaultData
       }}
     >

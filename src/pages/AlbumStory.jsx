@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { useGallery } from '../hooks/useGallery';
 import { motion, useScroll, useTransform } from 'framer-motion';
 
@@ -26,18 +26,18 @@ function ParallaxBackground({ src, alt }) {
     target: ref,
     offset: ["start end", "end start"]
   });
-  
+
   // Transform scroll progress into vertical translation for the background
   const y = useTransform(scrollYProgress, [0, 1], ["-20%", "20%"]);
 
   return (
-    <div 
+    <div
       ref={ref}
       className="absolute inset-0 w-full h-full overflow-hidden pointer-events-none select-none opacity-[0.15] filter blur-3xl scale-125"
     >
-      <motion.img 
-        src={src} 
-        alt={alt} 
+      <motion.img
+        src={src}
+        alt={alt}
         style={{ y }}
         className="w-full h-full object-cover"
       />
@@ -59,11 +59,11 @@ function StickyPortraitSection({ photo, letter, index, setLightboxIndex, setLigh
   return (
     <div ref={ref} className="relative w-full h-[150vh] flex flex-col md:flex-row my-24 overflow-hidden">
       <ParallaxBackground src={photo.url} alt={photo.name} />
-      
+
       {/* Sticky Image Side */}
       <div className="w-full md:w-1/2 relative z-10 pointer-events-none">
         <div className="sticky top-0 h-screen flex items-center justify-center p-8 pointer-events-auto">
-          <motion.div 
+          <motion.div
             style={{ scale: imageScale, opacity: imageOpacity }}
             className="w-full h-[85vh] relative rounded-sm overflow-hidden cursor-zoom-in flex items-center justify-center"
             onClick={() => {
@@ -71,9 +71,9 @@ function StickyPortraitSection({ photo, letter, index, setLightboxIndex, setLigh
               setLightboxOpen(true);
             }}
           >
-            <img 
-              src={photo.url} 
-              alt={photo.name} 
+            <img
+              src={photo.url}
+              alt={photo.name}
               onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
               className="w-full h-full object-contain"
             />
@@ -100,16 +100,16 @@ function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad
     target: ref,
     offset: ["start start", "end start"]
   });
-  
+
   const scale = useTransform(scrollYProgress, [0, 1], [1, 1.15]);
   const opacity = useTransform(scrollYProgress, [0, 0.8, 1], [1, 0.3, 0]);
   const textY = useTransform(scrollYProgress, [0, 1], ["0%", "50%"]);
 
   return (
     <div ref={ref} className="h-screen w-full relative flex flex-col justify-center items-center overflow-hidden">
-      
+
       {/* Full Screen Background Image */}
-      <div 
+      <div
         style={{ WebkitMaskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)', maskImage: 'linear-gradient(to bottom, black 60%, transparent 100%)' }}
         className="absolute inset-0 w-full h-full z-0 cursor-zoom-in"
         onClick={() => {
@@ -117,9 +117,9 @@ function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad
           setLightboxOpen(true);
         }}
       >
-        <img 
-          src={album.image || album.photos[0]?.url} 
-          alt={album.title} 
+        <img
+          src={album.image || album.photos[0]?.url}
+          alt={album.title}
           onLoad={(e) => handleImageLoad(album.image || album.photos[0]?.url, e.target.naturalWidth, e.target.naturalHeight)}
           className="w-full h-full object-cover grayscale-[0.2] hover:grayscale-0 transition-all duration-1000"
         />
@@ -128,7 +128,7 @@ function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad
       </div>
 
       {/* Text Content Overlay */}
-      <motion.div 
+      <motion.div
         style={{ y: textY, opacity }}
         className="relative z-10 w-full px-6 md:px-12 lg:px-24 flex flex-col items-center text-center mt-32 pointer-events-none"
       >
@@ -137,22 +137,22 @@ function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad
           <div className="w-8 h-[1px] bg-white/30"></div>
           <span>{album.year}</span>
         </div>
-        
+
         <h1 className="text-6xl md:text-8xl lg:text-[130px] font-bold text-white tracking-tighter leading-none mb-6 drop-shadow-2xl">
           {album.title}
         </h1>
-        
+
         <p className="text-xs md:text-sm text-white/60 uppercase tracking-[0.2em] mb-8 font-semibold">
           {album.genre}
         </p>
-        
+
         <p className="text-sm md:text-lg text-white/80 font-light max-w-2xl leading-relaxed drop-shadow-md">
           {album.description}
         </p>
       </motion.div>
-      
+
       {/* Scroll indicator */}
-      <motion.div 
+      <motion.div
         style={{ opacity }}
         className="absolute bottom-12 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-10 pointer-events-none"
       >
@@ -171,7 +171,6 @@ export default function AlbumStory() {
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
-  const [zoomScale, setZoomScale] = useState(1.0);
   const [aspectRatios, setAspectRatios] = useState({});
 
   const handleImageLoad = (url, width, height) => {
@@ -191,27 +190,15 @@ export default function AlbumStory() {
 
   useEffect(() => {
     if (!lightboxOpen) return;
-    
+
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setLightboxOpen(false);
-      } else if (e.key === 'ArrowRight') {
-        setZoomScale(1.0);
-        setLightboxIndex((prev) => (prev + 1) % (allImages.length || 1));
-      } else if (e.key === 'ArrowLeft') {
-        setZoomScale(1.0);
-        setLightboxIndex((prev) => (prev - 1 + (allImages.length || 1)) % (allImages.length || 1));
       }
     };
-    
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxOpen, allImages.length]);
-
-  useEffect(() => {
-    if (!lightboxOpen) {
-      setZoomScale(1.0);
-    }
   }, [lightboxOpen]);
 
   useEffect(() => {
@@ -239,7 +226,7 @@ export default function AlbumStory() {
     return (
       <div className="w-full min-h-screen bg-[#050505] text-white flex flex-col justify-center items-center gap-6">
         <p className="text-sm tracking-widest text-white/50">Story not found.</p>
-        <button 
+        <button
           onClick={() => navigate('/portfolio')}
           className="border border-white/20 px-6 py-3 text-[10px] tracking-widest hover:bg-white hover:text-black transition-colors"
         >
@@ -265,42 +252,42 @@ export default function AlbumStory() {
 
   return (
     <div className="w-full min-h-screen bg-[#050505] text-white animate-[fadeIn_1s_ease-out] overflow-x-hidden relative">
-      
+
       {/* Ambient Dynamic Gradient Background using Cover Image */}
       <div className="fixed inset-0 w-full h-full pointer-events-none z-0 bg-[#050505] overflow-hidden">
         {/* Layer 1: Base blurred color, rotating slowly */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[150vw] h-[150vh] md:w-[120vw] md:h-[150vh]">
-            <img 
-              src={album?.image || album?.photos?.[0]?.url} 
-              alt="ambient base" 
-              className="w-full h-full object-cover opacity-50 filter blur-[80px] md:blur-[120px] saturate-[2.0] animate-[spin_90s_linear_infinite]"
-            />
+          <img
+            src={album?.image || album?.photos?.[0]?.url}
+            alt="ambient base"
+            className="w-full h-full object-cover opacity-50 filter blur-[80px] md:blur-[120px] saturate-[2.0] animate-[spin_90s_linear_infinite]"
+          />
         </div>
         {/* Layer 2: Counter-rotating vivid colors with overlay blend mode */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[150vw] h-[150vh] md:w-[120vw] md:h-[150vh]">
-            <img 
-              src={album?.image || album?.photos?.[0]?.url} 
-              alt="ambient highlight" 
-              className="w-full h-full object-cover opacity-40 filter blur-[60px] md:blur-[100px] saturate-[3.0] mix-blend-overlay animate-[spin_120s_linear_infinite_reverse]"
-            />
+          <img
+            src={album?.image || album?.photos?.[0]?.url}
+            alt="ambient highlight"
+            className="w-full h-full object-cover opacity-40 filter blur-[60px] md:blur-[100px] saturate-[3.0] mix-blend-overlay animate-[spin_120s_linear_infinite_reverse]"
+          />
         </div>
         {/* Vignette to ensure edges stay dark and text remains readable */}
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_0%,_#050505_100%)] opacity-90"></div>
       </div>
 
       {/* Editorial Header / Hero section */}
-      <HeroSection 
-        album={album} 
-        setLightboxIndex={setLightboxIndex} 
-        setLightboxOpen={setLightboxOpen} 
-        handleImageLoad={handleImageLoad} 
+      <HeroSection
+        album={album}
+        setLightboxIndex={setLightboxIndex}
+        setLightboxOpen={setLightboxOpen}
+        handleImageLoad={handleImageLoad}
       />
 
       {/* Narrative Flow Grid (Dynamic Story Photos) */}
       <div className="px-6 md:px-12 lg:px-24 py-20 bg-transparent relative z-10">
 
         {/* Asymmetric Image Blocks */}
-        <div className="flex flex-col gap-32 md:gap-48 pb-32">
+        <div className="flex flex-col gap-20 md:gap-48 pb-32">
           {album.photos && album.photos.length > 0 ? (
             album.photos.map((photo, index) => {
               const number = String(index + 1).padStart(2, '0');
@@ -308,18 +295,18 @@ export default function AlbumStory() {
 
               return (
                 <ScrollReveal key={photo.id || index} className="relative w-full px-4 md:px-8">
-                  <div className={`relative z-10 flex flex-col md:flex-row gap-12 lg:gap-24 items-center justify-between ${isEven ? '' : 'md:flex-row-reverse'}`}>
-                    
+                  <div className={`relative z-10 flex flex-col md:flex-row gap-4 md:gap-12 lg:gap-24 items-center justify-between ${isEven ? '' : 'md:flex-row-reverse'}`}>
+
                     {/* Text Section */}
                     <div className="w-full md:w-5/12 relative z-20 flex flex-col justify-center">
                       {/* Large Background Number */}
                       <div className="absolute -top-16 -left-8 md:-top-24 md:-left-12 text-[140px] md:text-[220px] font-bold text-white/[0.03] select-none z-0 tracking-tighter">
                         {number}
                       </div>
-                      
+
                       <div className="relative z-10">
                         {/* Subtitle with line */}
-                        <div className="flex items-center gap-6 mb-6">
+                        <div className="flex items-center gap-4 md:gap-6 mb-3 md:mb-6">
                           <div className="w-12 h-[1px] bg-white/30"></div>
                           <span className="text-white/60 text-[10px] tracking-[0.2em] uppercase font-bold">
                             {number}
@@ -327,31 +314,31 @@ export default function AlbumStory() {
                         </div>
 
                         {/* Heading */}
-                        <h3 className="text-3xl md:text-5xl font-bold tracking-tight mb-6 text-white leading-tight">
+                        <h3 className="text-3xl md:text-5xl font-bold tracking-tight mb-3 md:mb-6 text-white leading-tight">
                           {photo.name}
                         </h3>
 
                         {/* Description */}
-                        <p className="text-sm md:text-base text-white/70 leading-relaxed font-light mb-8 max-w-md">
+                        <p className="text-sm md:text-base text-white/70 leading-relaxed font-light mb-4 md:mb-8 max-w-md">
                           {photo.description}
                         </p>
                       </div>
                     </div>
 
                     {/* Image Section */}
-                    <div 
+                    <div
                       onClick={() => {
                         setLightboxIndex(index + 1);
                         setLightboxOpen(true);
                       }}
-                      className="w-full md:w-6/12 relative cursor-zoom-in group mt-12 md:mt-0 flex justify-center"
+                      className="w-full md:w-6/12 relative cursor-pointer group mt-2 md:mt-0 flex justify-center"
                     >
                       <div className={`relative shadow-2xl rounded-sm overflow-hidden ${isEven ? 'md:-mt-24' : 'md:mt-24'}`}>
-                        <img 
-                          src={photo.url} 
-                          alt={photo.name} 
+                        <img
+                          src={photo.url}
+                          alt={photo.name}
                           onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
-                          className="w-auto h-auto max-w-full max-h-[85vh] object-contain hover:scale-[1.03] transition-transform duration-1000 ease-out" 
+                          className="w-auto h-auto max-w-full max-h-[85vh] object-contain hover:scale-[1.03] transition-transform duration-1000 ease-out"
                         />
                       </div>
                     </div>
@@ -370,7 +357,7 @@ export default function AlbumStory() {
 
       {/* Footer Navigation */}
       <div className="px-6 md:px-12 lg:px-24 py-12 border-t border-white/10 flex justify-between items-center text-[10px] tracking-[0.2em] uppercase font-semibold relative z-10">
-        <button 
+        <button
           onClick={() => navigate('/portfolio')}
           className="flex items-center gap-4 hover:text-white/60 transition-colors cursor-pointer"
         >
@@ -378,117 +365,56 @@ export default function AlbumStory() {
           Back to Archive
         </button>
         <div className="flex gap-8">
-           <button 
-             disabled={currentIdx === 0}
-             onClick={handlePrev}
-             className={`cursor-pointer transition-colors ${currentIdx === 0 ? 'text-white/20 cursor-not-allowed' : 'text-white/40 hover:text-white'}`}
-           >
-             Prev
-           </button>
-           <span>/</span>
-           <button 
-             disabled={currentIdx === albums.length - 1}
-             onClick={handleNext}
-             className={`cursor-pointer transition-colors ${currentIdx === albums.length - 1 ? 'text-white/20 cursor-not-allowed' : 'text-white hover:text-white/60'}`}
-           >
-             Next
-           </button>
+          <button
+            disabled={currentIdx === 0}
+            onClick={handlePrev}
+            className={`cursor-pointer transition-colors ${currentIdx === 0 ? 'text-white/20 cursor-not-allowed' : 'text-white/40 hover:text-white'}`}
+          >
+            Prev
+          </button>
+          <span>/</span>
+          <button
+            disabled={currentIdx === albums.length - 1}
+            onClick={handleNext}
+            className={`cursor-pointer transition-colors ${currentIdx === albums.length - 1 ? 'text-white/20 cursor-not-allowed' : 'text-white hover:text-white/60'}`}
+          >
+            Next
+          </button>
         </div>
       </div>
 
       {/* Fullscreen Lightbox Modal */}
       {lightboxOpen && allImages.length > 0 && (
-        <div 
+        <div
           className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col justify-between p-6 animate-[fadeIn_0.25s_ease-out] select-none"
           onClick={() => setLightboxOpen(false)}
         >
           {/* Header */}
-          <div className="w-full flex justify-between items-center text-white/70">
-            <span className="text-xs tracking-widest font-mono">
-              {String(lightboxIndex + 1).padStart(2, '0')} / {String(allImages.length).padStart(2, '0')}
+          <div className="w-full relative flex justify-center items-center text-white/40 py-1">
+            <span className="text-xs uppercase tracking-[0.2em] font-medium text-white/50 text-center truncate max-w-[70vw]">
+              {allImages[lightboxIndex]?.name}
             </span>
-            <span className="text-xs uppercase tracking-[0.2em] font-light hidden md:inline-block">
-              {allImages[lightboxIndex].name}
-            </span>
-            <div className="flex items-center gap-4">
-              <button 
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setZoomScale((prev) => Math.min(prev + 0.25, 3.0));
-                }}
-                className="p-2 text-white/70 hover:text-white transition-colors cursor-pointer"
-                title="Zoom In"
-              >
-                <ZoomIn className="w-5 h-5" />
-              </button>
-              <button 
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setZoomScale((prev) => Math.max(prev - 0.25, 1.0));
-                }}
-                className="p-2 text-white/70 hover:text-white transition-colors cursor-pointer"
-                title="Zoom Out"
-              >
-                <ZoomOut className="w-5 h-5" />
-              </button>
-              <div className="w-[1px] h-4 bg-white/20"></div>
-              <button 
-                onClick={() => setLightboxOpen(false)}
-                className="p-2 hover:text-white transition-colors cursor-pointer"
-                aria-label="Close lightbox"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
+            <button
+              onClick={() => setLightboxOpen(false)}
+              className="absolute right-0 p-2 text-white/70 hover:text-white transition-colors cursor-pointer flex-shrink-0"
+              aria-label="Close photo view"
+            >
+              <X className="w-6 h-6" />
+            </button>
           </div>
 
           {/* Main Content Area */}
           <div className="flex-1 flex items-center justify-center relative w-full my-4">
-            {/* Prev Button */}
-            <button 
-              onClick={(e) => {
-                e.stopPropagation();
-                setZoomScale(1.0);
-                setLightboxIndex((prev) => (prev - 1 + allImages.length) % allImages.length);
-              }}
-              className="absolute left-2 md:left-6 p-3 bg-black/40 hover:bg-black/80 text-white/60 hover:text-white border border-white/10 rounded-full transition-all duration-300 z-10 cursor-pointer"
-              aria-label="Previous image"
+            <div
+              className="max-h-[85vh] max-w-[90vw] md:max-h-[85vh] md:max-w-[85vw] flex items-center justify-center overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
             >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            {/* Lightbox Image */}
-            <div 
-              className={`max-h-[70vh] max-w-[85vw] md:max-h-[75vh] md:max-w-[75vw] flex items-center justify-center ${zoomScale > 1 ? 'overflow-auto cursor-zoom-out [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]' : 'overflow-hidden cursor-zoom-in'}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (zoomScale > 1) {
-                  setZoomScale(1.0);
-                } else {
-                  setZoomScale(2.0);
-                }
-              }}
-            >
-              <img 
-                src={allImages[lightboxIndex].url} 
-                alt={allImages[lightboxIndex].name}
-                style={{ transform: `scale(${zoomScale})` }}
-                className="max-h-[70vh] max-w-[85vw] md:max-h-[75vh] md:max-w-[75vw] object-contain select-none transition-transform duration-300 ease-out origin-center" 
+              <img
+                src={allImages[lightboxIndex]?.url}
+                alt={allImages[lightboxIndex]?.name}
+                className="max-h-[85vh] max-w-[90vw] md:max-h-[85vh] md:max-w-[85vw] object-contain select-none rounded-sm"
               />
             </div>
-
-            {/* Next Button */}
-            <button 
-              onClick={(e) => {
-                e.stopPropagation();
-                setZoomScale(1.0);
-                setLightboxIndex((prev) => (prev + 1) % allImages.length);
-              }}
-              className="absolute right-2 md:right-6 p-3 bg-black/40 hover:bg-black/80 text-white/60 hover:text-white border border-white/10 rounded-full transition-all duration-300 z-10 cursor-pointer"
-              aria-label="Next image"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
           </div>
         </div>
       )}

@@ -13,6 +13,7 @@ export default function Navbar() {
   const navItems = [
     { label: 'Home', path: '/' },
     { label: 'Portfolio', path: '/portfolio', isActive: (path) => path === '/portfolio' || path.startsWith('/portfolio/') },
+    { label: 'Videos', path: '/videos' },
     { label: 'About', path: '/about' },
     { label: 'Contact', path: '/contact' },
   ];
@@ -26,7 +27,7 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="fixed top-0 left-0 w-full z-50 px-6 py-8 md:px-12 flex justify-between items-center text-white pointer-events-none mix-blend-difference">
+      <nav className="fixed top-0 left-0 w-full z-50 px-6 pt-6 pb-14 md:py-8 md:px-12 flex justify-between items-center text-white pointer-events-none bg-gradient-to-b from-black via-black/80 to-transparent md:bg-none mix-blend-normal md:mix-blend-difference">
         <Link 
           to="/"
           className="flex items-center gap-3 cursor-pointer group pointer-events-auto"

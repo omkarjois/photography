@@ -3,6 +3,8 @@ import {
   collection, 
   getDocs, 
   doc, 
+  addDoc,
+  deleteDoc,
   writeBatch 
 } from 'firebase/firestore';
 import { portfolioData as defaultData } from '../data/portfolioData';
@@ -265,4 +267,201 @@ export const resetDatabaseToDefaults = async () => {
   await seedBatch.commit();
 
   return defaultData;
+};
+
+// Extract YouTube video ID from various link formats (watch, shorts, embed, youtu.be, or raw ID)
+export const extractYoutubeId = (url) => {
+  if (!url) return '';
+  const trimmed = url.trim();
+  const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+  const match = trimmed.match(regExp);
+  if (match && match[1]) {
+    return match[1];
+  }
+  if (trimmed.length === 11 && !trimmed.includes('/') && !trimmed.includes('.')) {
+    return trimmed;
+  }
+  return '';
+};
+
+export const defaultVideos = [
+  {
+    id: 'vid-nagarhole-expedition',
+    title: 'Nagarhole Monsoon Wildlife Expedition',
+    youtubeUrl: 'https://www.youtube.com/watch?v=ysz5S6PUM-U',
+    youtubeId: 'ysz5S6PUM-U',
+    thumbnail: 'https://img.youtube.com/vi/ysz5S6PUM-U/hqdefault.jpg',
+    genre: 'Wildlife Expedition',
+    year: '2025',
+    description: 'Traversing the dense emerald rainforests of Nagarhole during peak monsoon season documenting apex predators.',
+    sequence: 0,
+    number: '01'
+  },
+  {
+    id: 'vid-bandipur-story',
+    title: 'Shadows of Bandipur: In Search of Leopards',
+    youtubeUrl: 'https://www.youtube.com/watch?v=LXb3EKWsInQ',
+    youtubeId: 'LXb3EKWsInQ',
+    thumbnail: 'https://img.youtube.com/vi/LXb3EKWsInQ/hqdefault.jpg',
+    genre: 'Documentary',
+    year: '2024',
+    description: 'A deep dive into the dry deciduous timberland of Bandipur National Park tracking elusive big cats.',
+    sequence: 1,
+    number: '02'
+  }
+];
+
+// Fetch all videos from Firestore
+export const fetchVideosFromFirestore = async () => {
+  const videosCol = collection(db, 'videos');
+  
+  try {
+    const videosSnap = await getDocs(videosCol);
+    const videoList = [];
+    videosSnap.forEach((docSnap) => {
+      videoList.push({ ...docSnap.data(), id: docSnap.id });
+    });
+
+    if (videoList.length === 0) {
+      return defaultVideos;
+    }
+
+    videoList.sort((a, b) => (a.number || '').localeCompare(b.number || ''));
+    return videoList;
+  } catch (err) {
+    console.warn("Could not fetch videos from Firestore, falling back to default data:", err);
+    return defaultVideos;
+  }
+};
+
+// Create a new video in Firestore
+export const createVideoInFirestore = async (videoInput, currentVideos) => {
+  const videoId = generateSlug(videoInput.title, videoInput.year || '2026');
+  const exists = currentVideos.some(v => v.id === videoId);
+  const finalId = exists ? `${videoId}-${Date.now().toString().slice(-4)}` : videoId;
+  const nextNum = String(currentVideos.length + 1).padStart(2, '0');
+
+  const youtubeId = extractYoutubeId(videoInput.youtubeUrl);
+  const defaultThumb = youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : '';
+
+  const newVideoData = {
+    id: finalId,
+    title: videoInput.title,
+    youtubeUrl: videoInput.youtubeUrl,
+    youtubeId: youtubeId,
+    thumbnail: videoInput.thumbnail || defaultThumb,
+    genre: videoInput.genre || 'Film',
+    year: videoInput.year || new Date().getFullYear().toString(),
+    description: videoInput.description || '',
+    number: nextNum,
+    createdAt: new Date().toISOString()
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'videos', finalId), newVideoData);
+  await batch.commit();
+
+  return newVideoData;
+};
+
+// Update an existing video in Firestore
+export const updateVideoInFirestore = async (videoId, updatedFields, currentVideos) => {
+  const original = currentVideos.find(v => v.id === videoId);
+  if (!original) throw new Error("Video record not found.");
+
+  const youtubeUrl = updatedFields.youtubeUrl ?? original.youtubeUrl;
+  const youtubeId = extractYoutubeId(youtubeUrl);
+  const defaultThumb = youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : '';
+
+  const mergedMeta = {
+    id: videoId,
+    title: updatedFields.title ?? original.title,
+    youtubeUrl: youtubeUrl,
+    youtubeId: youtubeId,
+    thumbnail: updatedFields.thumbnail ?? (original.thumbnail || defaultThumb),
+    genre: updatedFields.genre ?? original.genre,
+    year: updatedFields.year ?? original.year,
+    description: updatedFields.description ?? original.description,
+    number: original.number
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'videos', videoId), mergedMeta);
+  await batch.commit();
+
+  return mergedMeta;
+};
+
+// Delete video from Firestore
+export const deleteVideoFromFirestore = async (videoId, currentVideos) => {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'videos', videoId));
+  await batch.commit();
+
+  const remaining = currentVideos.filter(v => v.id !== videoId);
+  const reindexed = remaining.map((vid, idx) => ({
+    ...vid,
+    number: String(idx + 1).padStart(2, '0')
+  }));
+
+  const sequenceBatch = writeBatch(db);
+  reindexed.forEach((vid) => {
+    sequenceBatch.set(doc(db, 'videos', vid.id), { number: vid.number }, { merge: true });
+  });
+  await sequenceBatch.commit();
+
+  return reindexed;
+};
+
+// Reorder videos sequence list
+export const reorderVideosInFirestore = async (newOrderedVideos) => {
+  const reindexed = newOrderedVideos.map((vid, idx) => ({
+    ...vid,
+    number: String(idx + 1).padStart(2, '0')
+  }));
+
+  const batch = writeBatch(db);
+  reindexed.forEach((vid) => {
+    batch.set(doc(db, 'videos', vid.id), { number: vid.number }, { merge: true });
+  });
+  await batch.commit();
+
+  return reindexed;
+};
+
+// Save contact inquiry message to Firestore
+export const saveContactMessageInFirestore = async (messageData) => {
+  const messagesCol = collection(db, 'messages');
+  const newMessage = {
+    name: messageData.name,
+    email: messageData.email,
+    subject: messageData.subject,
+    message: messageData.message,
+    createdAt: new Date().toISOString(),
+    read: false
+  };
+  const docRef = await addDoc(messagesCol, newMessage);
+  return { id: docRef.id, ...newMessage };
+};
+
+// Fetch contact inquiry messages from Firestore for Admin CRM
+export const fetchContactMessagesFromFirestore = async () => {
+  const messagesCol = collection(db, 'messages');
+  try {
+    const snap = await getDocs(messagesCol);
+    const list = [];
+    snap.forEach(docSnap => {
+      list.push({ id: docSnap.id, ...docSnap.data() });
+    });
+    list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return list;
+  } catch (err) {
+    console.warn("Could not fetch messages from Firestore:", err);
+    return [];
+  }
+};
+
+// Delete message from Firestore
+export const deleteContactMessageFromFirestore = async (messageId) => {
+  await deleteDoc(doc(db, 'messages', messageId));
 };

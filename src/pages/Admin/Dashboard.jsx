@@ -3,6 +3,7 @@ import { useGallery } from '../../hooks/useGallery';
 import { useNavigate } from 'react-router-dom';
 import { compressAndResizeImage } from '../../utils/imageCompressor';
 import { uploadImage } from '../../services/storage';
+import { extractYoutubeId, fetchContactMessagesFromFirestore, deleteContactMessageFromFirestore } from '../../services/portfolioService';
 import { 
   Plus, 
   Trash2, 
@@ -15,18 +16,28 @@ import {
   ArrowLeft,
   X,
   FileImage,
-  RefreshCw
+  RefreshCw,
+  Video,
+  Film,
+  ExternalLink,
+  Play,
+  Mail
 } from 'lucide-react';
 
 export default function Dashboard() {
   const { 
     albums, 
+    videos = [],
     loading, 
     error, 
     addAlbum, 
     updateAlbum, 
     deleteAlbum, 
-    reorderAlbums, 
+    reorderAlbums,
+    addVideo,
+    updateVideo,
+    deleteVideo,
+    reorderVideos,
     resetToDefaultData 
   } = useGallery();
 
@@ -43,9 +54,48 @@ export default function Dashboard() {
     }
   }, [isAuthenticated, navigate]);
 
-  // Dashboard / Editor States
+  // Section Tab State ('albums' vs 'videos' vs 'inquiries')
+  const [activeTab, setActiveTab] = useState('albums');
+
+  // Inquiries / Messages State
+  const [messages, setMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+
+  const loadContactMessages = async () => {
+    setLoadingMessages(true);
+    const msgs = await fetchContactMessagesFromFirestore();
+    setMessages(msgs);
+    setLoadingMessages(false);
+  };
+
+  useEffect(() => {
+    loadContactMessages();
+  }, []);
+
+  const handleDeleteMessage = async (msgId) => {
+    if (!window.confirm('Delete this inquiry message from database?')) return;
+    try {
+      await deleteContactMessageFromFirestore(msgId);
+      setMessages(prev => prev.filter(m => m.id !== msgId));
+    } catch (err) {
+      alert('Failed to delete message: ' + err.message);
+    }
+  };
+
+  // Dashboard / Album Editor States
   const [isEditing, setIsEditing] = useState(false);
   const [editAlbumId, setEditAlbumId] = useState(null);
+
+  // Video Editor States
+  const [isEditingVideo, setIsEditingVideo] = useState(false);
+  const [editVideoId, setEditVideoId] = useState(null);
+  const [vTitle, setVTitle] = useState('');
+  const [vYoutubeUrl, setVYoutubeUrl] = useState('');
+  const [vGenre, setVGenre] = useState('');
+  const [vYear, setVYear] = useState('');
+  const [vDescription, setVDescription] = useState('');
+  const [vSaving, setVSaving] = useState(false);
+  const [vFormError, setVFormError] = useState('');
   
   // Album Form States
   const [title, setTitle] = useState('');
@@ -280,12 +330,96 @@ export default function Dashboard() {
     }
   };
 
+  // Video Action Handlers
+  const handleCreateNewVideo = () => {
+    setVTitle('');
+    setVYoutubeUrl('');
+    setVGenre('Wildlife Expedition');
+    setVYear(new Date().getFullYear().toString());
+    setVDescription('');
+    setEditVideoId(null);
+    setIsEditingVideo(true);
+    setVFormError('');
+  };
+
+  const handleEditVideoClick = (video) => {
+    setVTitle(video.title || '');
+    setVYoutubeUrl(video.youtubeUrl || '');
+    setVGenre(video.genre || '');
+    setVYear(video.year || '');
+    setVDescription(video.description || '');
+    setEditVideoId(video.id);
+    setIsEditingVideo(true);
+    setVFormError('');
+  };
+
+  const handleSaveVideo = async (e) => {
+    e.preventDefault();
+    if (!vTitle.trim() || !vYoutubeUrl.trim()) {
+      setVFormError('Title and YouTube Link are required.');
+      return;
+    }
+
+    setVSaving(true);
+    setVFormError('');
+    try {
+      const videoData = {
+        title: vTitle.trim(),
+        youtubeUrl: vYoutubeUrl.trim(),
+        genre: vGenre.trim() || 'Documentary',
+        year: vYear.trim() || '2025',
+        description: vDescription.trim()
+      };
+
+      if (editVideoId) {
+        await updateVideo(editVideoId, videoData);
+      } else {
+        await addVideo(videoData);
+      }
+
+      setIsEditingVideo(false);
+    } catch (err) {
+      console.error(err);
+      setVFormError('Failed to save video.');
+    } finally {
+      setVSaving(false);
+    }
+  };
+
+  const handleDeleteVideoClick = async (videoId, videoTitle) => {
+    if (window.confirm(`Are you sure you want to delete the video "${videoTitle}"?`)) {
+      try {
+        await deleteVideo(videoId);
+      } catch (err) {
+        alert("Failed to delete video.");
+      }
+    }
+  };
+
+  const handleMoveVideo = async (index, direction) => {
+    if (direction === 'up' && index === 0) return;
+    if (direction === 'down' && index === videos.length - 1) return;
+
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    const reorderedList = [...videos];
+    
+    const temp = reorderedList[index];
+    reorderedList[index] = reorderedList[targetIndex];
+    reorderedList[targetIndex] = temp;
+
+    try {
+      await reorderVideos(reorderedList);
+    } catch (err) {
+      alert("Failed to update video sequence.");
+    }
+  };
+
   if (!isAuthenticated) {
     return null; // Redirecting...
   }
 
   // Dashboard Loader
-  if (loading && !isEditing) {
+  if (loading && !isEditing && !isEditingVideo) {
     return (
       <div className="w-full min-h-screen bg-black text-white flex flex-col justify-center items-center">
         <RefreshCw className="w-6 h-6 animate-spin text-white/40 mb-4" />
@@ -300,7 +434,7 @@ export default function Dashboard() {
     <div className="w-full min-h-screen bg-[#070707] text-white pt-32 pb-24 px-6 md:px-12 lg:px-24 animate-[fadeIn_0.5s_ease-out] overflow-y-auto">
       
       {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-white/10 pb-8 mb-12">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-white/10 pb-8 mb-8">
         <div>
           <div className="flex items-center gap-3 mb-2">
             <h1 className="text-3xl md:text-5xl font-bold tracking-tighter">CRM DASHBOARD</h1>
@@ -308,7 +442,7 @@ export default function Dashboard() {
               Admin Mode
             </span>
           </div>
-          <p className="text-xs text-white/40 tracking-wider">Manage your photography albums, descriptions, and story flow.</p>
+          <p className="text-xs text-white/40 tracking-wider">Manage your photography albums, story flow, and YouTube video collection.</p>
         </div>
 
         <div className="flex gap-4">
@@ -319,6 +453,28 @@ export default function Dashboard() {
             Lock Portal
           </button>
         </div>
+      </div>
+
+      {/* SECTION TABS */}
+      <div className="flex gap-6 border-b border-white/10 mb-12 overflow-x-auto">
+        <button
+          onClick={() => { setActiveTab('albums'); setIsEditing(false); setIsEditingVideo(false); }}
+          className={`pb-4 text-xs uppercase tracking-[0.2em] font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${activeTab === 'albums' ? 'border-white text-white' : 'border-transparent text-white/40 hover:text-white'}`}
+        >
+          <FileImage className="w-4 h-4" /> Photo Stories ({albums.length})
+        </button>
+        <button
+          onClick={() => { setActiveTab('videos'); setIsEditing(false); setIsEditingVideo(false); }}
+          className={`pb-4 text-xs uppercase tracking-[0.2em] font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${activeTab === 'videos' ? 'border-white text-white' : 'border-transparent text-white/40 hover:text-white'}`}
+        >
+          <Video className="w-4 h-4" /> YouTube Videos ({videos.length})
+        </button>
+        <button
+          onClick={() => { setActiveTab('inquiries'); setIsEditing(false); setIsEditingVideo(false); loadContactMessages(); }}
+          className={`pb-4 text-xs uppercase tracking-[0.2em] font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${activeTab === 'inquiries' ? 'border-white text-white' : 'border-transparent text-white/40 hover:text-white'}`}
+        >
+          <Mail className="w-4 h-4" /> Inquiries ({messages.length})
+        </button>
       </div>
 
       {/* DATABASE BANNER & STATUS */}
@@ -380,17 +536,277 @@ export default function Dashboard() {
       )}
 
       {/* DASHBOARD CONTENT SWITCH */}
-      {!isEditing ? (
+      {activeTab === 'inquiries' ? (
         <div className="space-y-6">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-light tracking-widest uppercase text-white/80">Manage Stories</h2>
+            <h2 className="text-lg font-light tracking-widest uppercase text-white/80">Received Inquiries ({messages.length})</h2>
             <button
-              onClick={handleCreateNew}
-              className="bg-white text-black hover:bg-white/90 px-5 py-3 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              onClick={loadContactMessages}
+              className="bg-white/5 border border-white/15 hover:bg-white hover:text-black px-4 py-2.5 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Create Album
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingMessages ? 'animate-spin' : ''}`} /> Refresh Messages
             </button>
           </div>
+
+          <div className="bg-white/[0.01] border border-white/10 rounded-2xl overflow-hidden">
+            {messages.length === 0 ? (
+              <div className="py-20 text-center text-sm text-white/30 font-light">
+                No inquiry messages received yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/15">
+                {messages.map((msg) => (
+                  <div key={msg.id} className="p-6 hover:bg-white/[0.015] transition-colors space-y-3">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div>
+                        <span className="text-base font-semibold text-white mr-3">{msg.name}</span>
+                        <a href={`mailto:${msg.email}`} className="text-xs text-white/50 hover:text-white underline">
+                          {msg.email}
+                        </a>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-[10px] text-white/40 font-mono">
+                          {msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}
+                        </span>
+                        <button
+                          onClick={() => handleDeleteMessage(msg.id)}
+                          className="bg-red-500/10 border border-red-500/20 text-red-400 p-2 rounded hover:bg-red-500 hover:text-white transition-all cursor-pointer"
+                          title="Delete message"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-white/80 uppercase tracking-wider mb-1">
+                        Subject: {msg.subject}
+                      </p>
+                      <p className="text-xs text-white/60 font-light leading-relaxed whitespace-pre-wrap bg-black/40 p-4 rounded-lg border border-white/5">
+                        {msg.message}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : activeTab === 'videos' ? (
+        !isEditingVideo ? (
+          <div className="space-y-6">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-light tracking-widest uppercase text-white/80">Manage YouTube Videos</h2>
+              <button
+                onClick={handleCreateNewVideo}
+                className="bg-white text-black hover:bg-white/90 px-5 py-3 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Add Video Link
+              </button>
+            </div>
+
+            {/* VIDEO LIST TABLE */}
+            <div className="bg-white/[0.01] border border-white/10 rounded-2xl overflow-hidden">
+              {videos.length === 0 ? (
+                <div className="py-20 text-center text-sm text-white/30 font-light">
+                  No video links added yet. Click "Add Video Link" to start!
+                </div>
+              ) : (
+                <div className="divide-y divide-white/15">
+                  {videos.map((vid, idx) => {
+                    const youtubeId = extractYoutubeId(vid.youtubeUrl) || vid.youtubeId;
+                    const thumb = (youtubeId && youtubeId !== 'dQw4w9WgXcQ') 
+                      ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` 
+                      : (vid.thumbnail && !vid.thumbnail.includes('dQw4w9WgXcQ') ? vid.thumbnail : '');
+
+                    return (
+                      <div 
+                        key={vid.id} 
+                        className="flex flex-col md:flex-row md:items-center justify-between p-6 gap-6 hover:bg-white/[0.015] transition-colors"
+                      >
+                        {/* Video Meta */}
+                        <div className="flex items-center gap-6">
+                          <div className="w-24 h-16 bg-neutral-900 border border-white/10 rounded overflow-hidden flex-shrink-0 relative">
+                            {thumb ? (
+                              <img src={thumb} alt={vid.title} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-white/20">
+                                <Video className="w-6 h-6" />
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 mb-1.5">
+                              <span className="text-xl font-light text-white/40">{vid.number}</span>
+                              <h3 className="text-lg font-medium tracking-tight text-white">{vid.title}</h3>
+                              <span className="text-[10px] text-white/50 px-2 py-0.5 bg-white/5 border border-white/10 rounded font-semibold uppercase">{vid.genre || 'Film'}</span>
+                            </div>
+                            <p className="text-xs text-white/40 truncate max-w-md">{vid.youtubeUrl}</p>
+                          </div>
+                        </div>
+
+                        {/* Actions & Reordering */}
+                        <div className="flex items-center justify-end gap-3 border-t md:border-t-0 pt-4 md:pt-0 border-white/10">
+                          <div className="flex bg-black border border-white/15 rounded-lg overflow-hidden mr-2">
+                            <button
+                              disabled={idx === 0}
+                              onClick={() => handleMoveVideo(idx, 'up')}
+                              className={`p-2.5 hover:bg-white/10 border-r border-white/15 transition-colors cursor-pointer ${idx === 0 ? 'opacity-20 cursor-not-allowed' : 'text-white'}`}
+                              title="Move Up"
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              disabled={idx === videos.length - 1}
+                              onClick={() => handleMoveVideo(idx, 'down')}
+                              className={`p-2.5 hover:bg-white/10 transition-colors cursor-pointer ${idx === videos.length - 1 ? 'opacity-20 cursor-not-allowed' : 'text-white'}`}
+                              title="Move Down"
+                            >
+                              <ArrowDown className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <button
+                            onClick={() => handleEditVideoClick(vid)}
+                            className="bg-white/5 border border-white/15 px-4 py-2.5 rounded-lg text-[10px] tracking-widest uppercase font-semibold hover:bg-white hover:text-black hover:border-white transition-all flex items-center gap-2 cursor-pointer"
+                          >
+                            <Edit className="w-3.5 h-3.5" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteVideoClick(vid.id, vid.title)}
+                            className="bg-red-500/10 border border-red-500/20 text-red-400 px-4 py-2.5 rounded-lg text-[10px] tracking-widest uppercase font-semibold hover:bg-red-500 hover:text-white hover:border-red-500 transition-all flex items-center gap-2 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* VIDEO EDITOR FORM */
+          <div className="max-w-4xl mx-auto bg-white/[0.02] border border-white/10 rounded-2xl p-6 md:p-10 shadow-2xl relative">
+            <div className="flex justify-between items-center border-b border-white/10 pb-6 mb-8">
+              <h2 className="text-xl md:text-2xl font-light tracking-wide">
+                {editVideoId ? `EDIT VIDEO: ${vTitle}` : 'ADD YOUTUBE VIDEO LINK'}
+              </h2>
+              <button
+                onClick={() => setIsEditingVideo(false)}
+                className="text-white/40 hover:text-white transition-colors cursor-pointer"
+                title="Close editor"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveVideo} className="space-y-6">
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Video Title</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Nagarhole Wildlife Expedition"
+                  value={vTitle}
+                  onChange={(e) => setVTitle(e.target.value)}
+                  className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">YouTube Video Link / URL</label>
+                <input
+                  type="url"
+                  required
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  value={vYoutubeUrl}
+                  onChange={(e) => setVYoutubeUrl(e.target.value)}
+                  className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                />
+                <p className="text-[10px] text-white/40 mt-1">Paste any full YouTube video link or share URL.</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Category / Genre</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Wildlife Expedition, Documentary"
+                    value={vGenre}
+                    onChange={(e) => setVGenre(e.target.value)}
+                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Year</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2025"
+                    value={vYear}
+                    onChange={(e) => setVYear(e.target.value)}
+                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Video Summary / Description</label>
+                <textarea
+                  rows={3}
+                  placeholder="Brief story or synopsis of the video..."
+                  value={vDescription}
+                  onChange={(e) => setVDescription(e.target.value)}
+                  className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors resize-y leading-relaxed font-light"
+                />
+              </div>
+
+              {vFormError && (
+                <div className="bg-red-500/15 border border-red-500/30 p-4 rounded-xl text-xs text-red-400">
+                  {vFormError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-4 border-t border-white/10 pt-6">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingVideo(false)}
+                  className="border border-white/20 px-6 py-3.5 rounded-lg text-xs font-semibold uppercase tracking-widest hover:bg-white/5 active:scale-[0.98] transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={vSaving}
+                  className="bg-white text-black hover:bg-white/95 px-8 py-3.5 rounded-lg text-xs font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                >
+                  {vSaving ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" /> Saving Video...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" /> Save Video Link
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        )
+      ) : (
+        /* ALBUM CONTENT SECTION */
+        !isEditing ? (
+          <div className="space-y-6">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-light tracking-widest uppercase text-white/80">Manage Stories</h2>
+              <button
+                onClick={handleCreateNew}
+                className="bg-white text-black hover:bg-white/90 px-5 py-3 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Create Album
+              </button>
+            </div>
 
           {/* ALBUM LIST TABLE */}
           <div className="bg-white/[0.01] border border-white/10 rounded-2xl overflow-hidden">
@@ -779,7 +1195,8 @@ export default function Dashboard() {
             </div>
           </form>
         </div>
-      )}
-    </div>
-  );
+      )
+    )}
+  </div>
+);
 }

@@ -31,7 +31,7 @@ export default function AlbumPanel({ album, isActive, onClick, onViewAlbum }) {
         `}
       />
 
-      <div className="absolute inset-0 flex flex-col justify-between p-6 md:p-10 lg:p-14">
+      <div className="absolute inset-0 flex flex-col justify-between pt-20 pb-6 px-6 md:p-10 lg:p-14">
         <div className={`flex justify-between items-start transition-all duration-700 delay-100
           ${isActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-8 md:opacity-100 md:translate-y-0'}
         `}>

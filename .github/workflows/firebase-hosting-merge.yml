@@ -12,6 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci && npm run build
+        env:
+          VITE_FIREBASE_API_KEY: "AIzaSyD_NsHlf5v-eZX7WJzr9Tlm9q6A587ZrKU"
+          VITE_FIREBASE_AUTH_DOMAIN: "omkar-photography.firebaseapp.com"
+          VITE_FIREBASE_PROJECT_ID: "omkar-photography"
+          VITE_FIREBASE_STORAGE_BUCKET: "omkar-photography.firebasestorage.app"
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "1094556315107"
+          VITE_FIREBASE_APP_ID: "1:1094556315107:web:d6d8a54f68affce13084d6"
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

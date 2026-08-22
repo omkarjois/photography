@@ -1,6 +1,9 @@
 {
   "hosting": {
     "public": "dist",
+    "predeploy": [
+      "/opt/homebrew/bin/node node_modules/vite/bin/vite.js build"
+    ],
     "ignore": [
       "firebase.json",
       "**/.*",
