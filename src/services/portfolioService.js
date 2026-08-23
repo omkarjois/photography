@@ -341,15 +341,17 @@ export const createVideoInFirestore = async (videoInput, currentVideos) => {
   const finalId = exists ? `${videoId}-${Date.now().toString().slice(-4)}` : videoId;
   const nextNum = String(currentVideos.length + 1).padStart(2, '0');
 
-  const youtubeId = extractYoutubeId(videoInput.youtubeUrl);
+  const youtubeUrl = videoInput.youtubeUrl || '';
+  const youtubeId = extractYoutubeId(youtubeUrl);
   const defaultThumb = youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : '';
 
   const newVideoData = {
     id: finalId,
     title: videoInput.title,
-    youtubeUrl: videoInput.youtubeUrl,
+    youtubeUrl: youtubeUrl,
     youtubeId: youtubeId,
-    thumbnail: videoInput.thumbnail || defaultThumb,
+    instagramUrl: videoInput.instagramUrl || '',
+    thumbnail: videoInput.thumbnail || defaultThumb || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1200',
     genre: videoInput.genre || 'Film',
     year: videoInput.year || new Date().getFullYear().toString(),
     description: videoInput.description || '',
@@ -369,7 +371,7 @@ export const updateVideoInFirestore = async (videoId, updatedFields, currentVide
   const original = currentVideos.find(v => v.id === videoId);
   if (!original) throw new Error("Video record not found.");
 
-  const youtubeUrl = updatedFields.youtubeUrl ?? original.youtubeUrl;
+  const youtubeUrl = updatedFields.youtubeUrl !== undefined ? updatedFields.youtubeUrl : (original.youtubeUrl || '');
   const youtubeId = extractYoutubeId(youtubeUrl);
   const defaultThumb = youtubeId ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg` : '';
 
@@ -378,6 +380,7 @@ export const updateVideoInFirestore = async (videoId, updatedFields, currentVide
     title: updatedFields.title ?? original.title,
     youtubeUrl: youtubeUrl,
     youtubeId: youtubeId,
+    instagramUrl: updatedFields.instagramUrl !== undefined ? updatedFields.instagramUrl : (original.instagramUrl || ''),
     thumbnail: updatedFields.thumbnail ?? (original.thumbnail || defaultThumb),
     genre: updatedFields.genre ?? original.genre,
     year: updatedFields.year ?? original.year,

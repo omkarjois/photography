@@ -1,84 +1,219 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X } from 'lucide-react';
+import { soundFx } from '../../utils/audioEffects';
+
+// Clean inline SVGs for social action buttons
+const InstagramIcon = () => (
+  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
+  </svg>
+);
+
+const XTwitterIcon = () => (
+  <svg className="w-3 h-3 fill-current" viewBox="0 0 24 24">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+  </svg>
+);
+
+const YoutubeIcon = () => (
+  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+  </svg>
+);
+
+const WhatsAppIcon = () => (
+  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/>
+  </svg>
+);
 
 export default function Navbar() {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const location = useLocation();
-  const currentPath = location.pathname;
+  const navigate = useNavigate();
 
-  const handleNav = () => {
-    setIsMobileMenuOpen(false);
-  };
-
-  const navItems = [
-    { label: 'Home', path: '/' },
-    { label: 'Portfolio', path: '/portfolio', isActive: (path) => path === '/portfolio' || path.startsWith('/portfolio/') },
-    { label: 'Videos', path: '/videos' },
-    { label: 'About', path: '/about' },
-    { label: 'Contact', path: '/contact' },
+  const menuItems = [
+    { label: 'works', path: '/' },
+    { label: 'films', path: '/films' },
+    { label: 'about', path: '/about' },
   ];
 
-  const checkActive = (item) => {
-    if (item.isActive) {
-      return item.isActive(currentPath);
-    }
-    return currentPath === item.path;
+  const handleNavigate = (path) => {
+    soundFx.playClick();
+    setIsMenuOpen(false);
+    navigate(path);
   };
 
   return (
     <>
-      <nav className="fixed top-0 left-0 w-full z-50 px-6 pt-6 pb-14 md:py-8 md:px-12 flex justify-between items-center text-white pointer-events-none bg-gradient-to-b from-black via-black/80 to-transparent md:bg-none mix-blend-normal md:mix-blend-difference">
+      {/* Persistent Top Navigation Bar */}
+      <nav className="fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center text-white pointer-events-none select-none">
+        {/* Top Left Logo / Photographer Mark */}
         <Link 
           to="/"
-          className="flex items-center gap-3 cursor-pointer group pointer-events-auto"
-          onClick={handleNav}
+          onMouseEnter={() => soundFx.playHover()}
+          onClick={() => soundFx.playClick()}
+          className="flex items-center gap-2.5 cursor-pointer group pointer-events-auto"
         >
-          <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain" />
-          <span className="font-refular tracking-[0.2em] uppercase text-xs">Omkar jois photography</span>
+          <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain opacity-100 drop-shadow-[0_2px_10px_rgba(255,255,255,0.2)] brightness-125 transition-transform group-hover:scale-105" />
+          <span className="text-sm md:text-base font-semibold tracking-tight text-white/95 group-hover:text-white transition-colors lowercase leading-none">
+            omkar jois
+          </span>
         </Link>
         
-        <div className="hidden md:flex gap-10 text-[10px] font-semibold tracking-[0.2em] uppercase pointer-events-auto">
-          {navItems.map((item) => {
-            const active = checkActive(item);
-            return (
-              <Link 
-                key={item.label} 
-                to={item.path}
-                className={`transition-colors relative overflow-hidden group py-1 ${active ? 'text-white' : 'text-white/40 hover:text-white'}`}
-              >
-                {item.label}
-                <span className={`absolute bottom-0 left-0 h-[1px] bg-white transition-transform duration-300 ${active ? 'translate-x-0' : '-translate-x-[101%] group-hover:translate-x-0'} w-full`}></span>
-              </Link>
-            );
-          })}
-        </div>
-
-        <button className="md:hidden pointer-events-auto text-white/70 hover:text-white transition-colors cursor-pointer" onClick={() => setIsMobileMenuOpen(true)}>
-          <span className="text-[10px] font-semibold tracking-[0.2em] uppercase">Menu</span>
+        {/* Top Right "menu •" White Pill Button */}
+        <button
+          onClick={() => {
+            soundFx.playClick();
+            setIsMenuOpen(true);
+          }}
+          onMouseEnter={() => soundFx.playHover()}
+          className="pointer-events-auto px-5 py-2 rounded-full bg-white text-black hover:bg-white/90 shadow-[0_10px_25px_rgba(0,0,0,0.8)] flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer border-none group"
+          aria-label="Open Navigation Menu"
+        >
+          <span className="text-xs md:text-sm font-semibold tracking-tight text-black lowercase">
+            menu
+          </span>
+          <span className="w-1.5 h-1.5 rounded-full bg-black block group-hover:scale-125 transition-transform" />
         </button>
       </nav>
 
-      {/* Mobile Menu Overlay */}
-      <div className={`fixed inset-0 bg-[#050505] z-[60] flex flex-col justify-center items-center transition-all duration-700 ease-[cubic-bezier(0.19,1,0.22,1)] ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
-        <button className="absolute top-8 right-6 text-white/50 hover:text-white transition-colors cursor-pointer" onClick={() => setIsMobileMenuOpen(false)}>
-          <span className="text-[10px] font-semibold tracking-[0.2em] uppercase">Close</span>
-        </button>
-        <div className="flex flex-col gap-8 text-xl font-light tracking-[0.3em] uppercase items-center">
-          {navItems.map((item) => {
-            const active = checkActive(item);
-            return (
-              <Link 
-                key={item.label} 
-                to={item.path}
-                onClick={handleNav}
-                className={`transition-all duration-500 ${isMobileMenuOpen ? 'translate-y-0 opacity-100' : 'translate-y-8 opacity-0'} ${active ? 'text-white' : 'text-white/30 hover:text-white'}`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+      {/* Slide-Out White Menu Sheet Modal */}
+      <AnimatePresence>
+        {isMenuOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-end pointer-events-auto">
+            {/* Subtle Translucent Backdrop Overlay */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35 }}
+              onClick={() => {
+                soundFx.playClick();
+                setIsMenuOpen(false);
+              }}
+              className="absolute inset-0 bg-black/20 backdrop-blur-[2px] cursor-pointer"
+            />
+
+            {/* Frosted Translucent Glass Card Menu Container */}
+            <motion.div
+              initial={{ x: '100%', opacity: 0.8, scale: 0.96 }}
+              animate={{ x: 0, opacity: 1, scale: 1 }}
+              exit={{ x: '100%', opacity: 0, scale: 0.96 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              className="relative z-10 w-full sm:w-[420px] md:w-[480px] h-[calc(100vh-1.5rem)] sm:h-[calc(100vh-2.5rem)] my-auto m-3 sm:mr-6 bg-white backdrop-blur-3xl text-black rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] border border-white/60 flex flex-col justify-between p-7 sm:p-10 md:p-12 overflow-hidden select-none"
+            >
+              {/* Top Header: "close" + Black Circle (X) Button */}
+              <div className="w-full flex items-center justify-end">
+                <button
+                  onClick={() => {
+                    soundFx.playClick();
+                    setIsMenuOpen(false);
+                  }}
+                  onMouseEnter={() => soundFx.playHover()}
+                  className="flex items-center gap-2 group cursor-pointer border-none bg-transparent"
+                  aria-label="Close Menu"
+                >
+                  <span className="text-xs sm:text-sm font-semibold tracking-tight text-black lowercase group-hover:opacity-70 transition-opacity">
+                    close
+                  </span>
+                  <div className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center group-hover:scale-110 transition-transform shadow-md">
+                    <X className="w-4 h-4 stroke-[2.5]" />
+                  </div>
+                </button>
+              </div>
+
+              {/* Middle: Big Bold Lowercase Navigation Links */}
+              <div className="flex flex-col gap-2 sm:gap-3 my-auto py-6">
+                {menuItems.map((item, idx) => {
+                  const isActive = location.pathname === item.path || (item.label === 'contact' && location.pathname === '/about');
+                  return (
+                    <motion.div
+                      key={item.label}
+                      initial={{ opacity: 0, x: 25 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.08 + idx * 0.06, duration: 0.35, ease: 'easeOut' }}
+                    >
+                      <button
+                        onClick={() => handleNavigate(item.path)}
+                        onMouseEnter={() => soundFx.playHover()}
+                        className="group flex items-center text-left cursor-pointer border-none bg-transparent py-1 w-full"
+                      >
+                        <span className={`text-4xl sm:text-5xl md:text-6xl font-medium tracking-tight lowercase leading-[1.08] transition-all duration-300 group-hover:translate-x-3 ${
+                          isActive ? 'text-black' : 'text-black/85 group-hover:text-black'
+                        }`}>
+                          {item.label}
+                        </span>
+                      </button>
+                    </motion.div>
+                  );
+                })}
+              </div>
+
+              {/* Bottom Footer: Email + Black Social Icon Buttons */}
+              <div className="w-full flex flex-col gap-5 pt-6 border-t border-black/10">
+                {/* Email Address */}
+                <a
+                  href="mailto:omkarjois2003@gmail.com"
+                  onMouseEnter={() => soundFx.playHover()}
+                  className="text-xs sm:text-sm font-semibold text-black/80 hover:text-black transition-colors lowercase tracking-tight w-max"
+                >
+                  omkarjois2003@gmail.com
+                </a>
+
+                {/* Social Icon Filled Black Circles */}
+                <div className="flex items-center gap-2.5">
+                  <a
+                    href="https://www.instagram.com/omkarjoisphotography/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onMouseEnter={() => soundFx.playHover()}
+                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    aria-label="Instagram"
+                  >
+                    <InstagramIcon />
+                  </a>
+
+                  <a
+                    href="https://www.youtube.com/@omkarjois1554"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onMouseEnter={() => soundFx.playHover()}
+                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    aria-label="YouTube"
+                  >
+                    <YoutubeIcon />
+                  </a>
+
+                  <a
+                    href="https://wa.me/918088202741"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onMouseEnter={() => soundFx.playHover()}
+                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    aria-label="WhatsApp"
+                  >
+                    <WhatsAppIcon />
+                  </a>
+
+                  <a
+                    href="https://twitter.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onMouseEnter={() => soundFx.playHover()}
+                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    aria-label="X / Twitter"
+                  >
+                    <XTwitterIcon />
+                  </a>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

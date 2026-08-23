@@ -7,7 +7,7 @@ export const portfolioData = [
     genre: 'Wildlife',
     number: '01',
     image: 'https://images.unsplash.com/photo-1552084117-56a98a964082?auto=format&fit=crop&q=80&w=2000',
-    description: "I'm not great with words. That's why I take photos. A tracking expedition in the heart of Panna, focusing on the elusive big cats. Every image here has a story. Someone I met, a place I walked through, a moment I didn't expect but couldn't let pass. This is more than a portfolio; it's what I want to remember.",
+    description: "A tracking expedition in the heart of Panna, focusing on the elusive big cats. Every image here tells a silent story of patience, instinct, and natural beauty.",
     photos: [
       { 
         name: 'The Gaze', 
@@ -38,22 +38,22 @@ export const portfolioData = [
     genre: 'Landscapes',
     number: '02',
     image: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&q=80&w=2000',
-    description: "Tadoba is a landscape of dry deciduous forests and deep lakes. This collection captures the interplay of light and water during the peak of summer, showcasing the rugged beauty of Central India.",
+    description: "Tadoba captures the interplay of light and water during peak summer, showcasing the dry deciduous beauty of Central India.",
     photos: [
       { 
         name: 'Lake Sunrise', 
         url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80&w=1200',
-        description: 'Mist rising off the Tadoba lake as the first rays of sun pierce the canopy.' 
+        description: 'Mist rising off the tranquil Tadoba lake as the first rays of morning sun pierce through the dense canopy.' 
       },
       { 
         name: 'Dry Deciduous', 
         url: 'https://images.unsplash.com/photo-1447752875215-b2761acb3c5d?auto=format&fit=crop&q=80&w=1200',
-        description: 'The stark contrast of bare trees against the harsh blue sky of March.' 
+        description: 'The stark and striking contrast of bare trees against the harsh blue summer sky of Central India.' 
       },
       { 
         name: 'Forest Path', 
         url: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&q=80&w=1200',
-        description: 'An empty dirt track leading into the core zone, quiet and waiting.' 
+        description: 'An empty dirt track leading into the quiet core zone of Tadoba national park, serene and waiting.' 
       }
     ]
   },
@@ -64,22 +64,22 @@ export const portfolioData = [
     genre: 'Wildlife',
     number: '03',
     image: 'https://images.unsplash.com/photo-1547721064-da6cfb341d50?auto=format&fit=crop&q=80&w=2000',
-    description: "Exploring the backwaters of Kabini, a haven for elephants and leopards. The dense foliage of the Western Ghats provides a dramatic backdrop for some of the most intimate wildlife encounters.",
+    description: "Exploring the backwaters of Kabini, a haven for elephants and leopards set against the dramatic Western Ghats.",
     photos: [
       { 
         name: 'Tuskers', 
         url: 'https://images.unsplash.com/photo-1581850518616-bcb8077a2336?auto=format&fit=crop&q=80&w=1200',
-        description: 'A small herd of elephants grazing peacefully on the lush grass by the riverbank.' 
+        description: 'A small herd of wild Asian elephants grazing peacefully on the lush grass along the Kabini riverbank.' 
       },
       { 
         name: 'The Panther', 
         url: 'https://images.unsplash.com/photo-1601979031925-424e53b6ca44?auto=format&fit=crop&q=80&w=1200',
-        description: 'A black panther resting high up in the branches, blending seamlessly with the shadows.' 
+        description: 'A melanistic leopard resting high up in the leafy teak branches, blending seamlessly into the dark shadows.' 
       },
       { 
         name: 'River Crossing', 
         url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&q=80&w=1200',
-        description: 'Elephants crossing the backwaters at sunset, their silhouettes reflected in the calm waters.' 
+        description: 'Elephants crossing the calm backwaters at dusk, their majestic silhouettes reflected cleanly in the shimmering water.' 
       }
     ]
   },
@@ -90,22 +90,22 @@ export const portfolioData = [
     genre: 'Heritage',
     number: '04',
     image: 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&q=80&w=2000',
-    description: "The ruins of Vijayanagara empire at Hampi are a testament to architectural genius. This collection focuses on the geometric precision of the stone monuments against the chaotic boulder-strewn landscape.",
+    description: "The ruins of Vijayanagara empire focusing on the geometric precision of stone monuments against boulder landscapes.",
     photos: [
       { 
         name: 'Stone Chariot', 
         url: 'https://images.unsplash.com/photo-1590050752117-238cb0fb12b1?auto=format&fit=crop&q=80&w=1200',
-        description: 'The iconic Stone Chariot of Vittala Temple under a dramatic monsoon sky.' 
+        description: 'The iconic Stone Chariot of Vittala Temple standing resolute under a dramatic, moody monsoon sky.' 
       },
       { 
         name: 'Pillar Geometry', 
         url: 'https://images.unsplash.com/photo-1564507592333-c60657eea523?auto=format&fit=crop&q=80&w=1200',
-        description: 'Intricately carved monolithic pillars casting long shadows in the afternoon light.' 
+        description: 'Intricately carved monolithic stone pillars casting dramatic geometric shadows in the warm late afternoon light.' 
       },
       { 
         name: 'Boulder Landscape', 
         url: 'https://images.unsplash.com/photo-1500627869374-13cd993b1115?auto=format&fit=crop&q=80&w=1200',
-        description: 'A view of the Tungabhadra river winding through the ancient boulder-strewn hills of Hampi.' 
+        description: 'A panoramic view of the Tungabhadra river winding gracefully through the ancient, boulder-strewn hills of Hampi.' 
       }
     ]
   }

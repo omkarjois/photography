@@ -72,7 +72,7 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
 
   return (
     <div
-      className="relative w-full h-screen bg-black text-white overflow-hidden flex flex-col justify-between pt-24 pb-8 px-6 touch-pan-y"
+      className="relative w-full min-h-[100dvh] h-screen bg-black text-white overflow-hidden flex flex-col justify-between pt-[calc(env(safe-area-inset-top)+5rem)] pb-8 px-6 touch-pan-y"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -102,10 +102,10 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
         {/* Top Album Number & Year */}
         <div className="flex justify-between items-start">
           <div>
-            <span className="text-4xl font-bold tracking-tighter text-white opacity-95">
+            <span className="text-4xl font-light tracking-tighter text-white opacity-95">
               {activeAlbum.number}
             </span>
-            <span className="text-xs text-white/60 tracking-widest ml-3">
+            <span className="text-xs font-mono text-white/60 tracking-widest ml-3">
               [{activeAlbum.year}]
             </span>
           </div>
@@ -113,14 +113,14 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
           <div className="flex items-center gap-2">
             <button
               onClick={handlePrev}
-              className="p-2 border border-white/20 rounded-full bg-black/30 backdrop-blur-md active:scale-95 transition-all text-white/80"
+              className="p-2.5 border border-white/20 rounded-full bg-black/50 backdrop-blur-md active:scale-95 transition-all text-white/80"
               aria-label="Previous album"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={handleNext}
-              className="p-2 border border-white/20 rounded-full bg-black/30 backdrop-blur-md active:scale-95 transition-all text-white/80"
+              className="p-2.5 border border-white/20 rounded-full bg-black/50 backdrop-blur-md active:scale-95 transition-all text-white/80"
               aria-label="Next album"
             >
               <ChevronRight className="w-4 h-4" />
@@ -140,15 +140,15 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
             className="flex flex-col gap-4 mb-14"
           >
             <div>
-              <p className="text-[10px] font-semibold tracking-[0.25em] text-white/60 uppercase mb-1">
+              <span className="text-[10px] font-mono tracking-[0.25em] text-white/60 uppercase block mb-1">
                 {activeAlbum.genre}
-              </p>
-              <h2 className="text-3xl font-bold text-white tracking-tight leading-tight mb-2">
+              </span>
+              <h2 className="text-3xl font-light text-white tracking-tight leading-tight mb-2">
                 {activeAlbum.title}
               </h2>
             </div>
 
-            <p className="text-xs text-white/80 leading-relaxed font-light line-clamp-4">
+            <p className="text-xs text-white/80 leading-relaxed font-light line-clamp-3">
               {activeAlbum.description}
             </p>
 
@@ -157,9 +157,9 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
                 e.stopPropagation();
                 onViewAlbum(activeAlbum.id);
               }}
-              className="text-[10px] font-bold uppercase tracking-[0.2em] text-white border border-white/30 px-5 py-3 hover:bg-white hover:text-black transition-colors w-fit flex gap-4 items-center mt-1 bg-black/40 backdrop-blur-sm rounded-none"
+              className="text-[10px] font-mono uppercase tracking-[0.2em] text-white border border-white/20 px-5 py-2.5 hover:bg-white hover:text-black transition-all duration-300 w-fit flex gap-3 items-center mt-1 bg-black/40 backdrop-blur-md rounded-full cursor-pointer"
             >
-              Explore Story
+              <span>Explore Story</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </motion.div>
@@ -172,10 +172,10 @@ export default function MobileAlbumShowcase({ albums, onViewAlbum }) {
               <button
                 key={album.id}
                 onClick={() => handleSelectIndex(idx)}
-                className={`text-[10px] font-bold px-2 py-1 rounded transition-all ${
+                className={`text-[10px] font-mono px-2.5 py-1 rounded-full transition-all ${
                   idx === currentIndex
-                    ? 'bg-white text-black'
-                    : 'text-white/40 hover:text-white/80 bg-white/5'
+                    ? 'bg-white text-black font-medium'
+                    : 'text-white/40 hover:text-white/80 bg-white/5 border border-white/10'
                 }`}
               >
                 {album.number}

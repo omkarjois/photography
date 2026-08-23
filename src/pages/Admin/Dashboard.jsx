@@ -91,6 +91,10 @@ export default function Dashboard() {
   const [editVideoId, setEditVideoId] = useState(null);
   const [vTitle, setVTitle] = useState('');
   const [vYoutubeUrl, setVYoutubeUrl] = useState('');
+  const [vInstagramUrl, setVInstagramUrl] = useState('');
+  const [vThumbnail, setVThumbnail] = useState('');
+  const [vThumbnailUploading, setVThumbnailUploading] = useState(false);
+  const [vThumbnailUploadError, setVThumbnailUploadError] = useState('');
   const [vGenre, setVGenre] = useState('');
   const [vYear, setVYear] = useState('');
   const [vDescription, setVDescription] = useState('');
@@ -330,10 +334,31 @@ export default function Dashboard() {
     }
   };
 
+  // Handle Video Thumbnail upload
+  const handleVideoThumbnailUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setVThumbnailUploading(true);
+    setVThumbnailUploadError('');
+    try {
+      const vidId = editVideoId || (vTitle.trim() ? vTitle.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-') : 'video-' + Date.now());
+      const uploadUrl = await uploadImage(file, `videos/${vidId}`, 'thumbnail');
+      setVThumbnail(uploadUrl);
+    } catch (err) {
+      console.error(err);
+      setVThumbnailUploadError('Upload failed: ' + (err.message || err.toString()));
+    } finally {
+      setVThumbnailUploading(false);
+    }
+  };
+
   // Video Action Handlers
   const handleCreateNewVideo = () => {
     setVTitle('');
     setVYoutubeUrl('');
+    setVInstagramUrl('');
+    setVThumbnail('');
     setVGenre('Wildlife Expedition');
     setVYear(new Date().getFullYear().toString());
     setVDescription('');
@@ -345,6 +370,8 @@ export default function Dashboard() {
   const handleEditVideoClick = (video) => {
     setVTitle(video.title || '');
     setVYoutubeUrl(video.youtubeUrl || '');
+    setVInstagramUrl(video.instagramUrl || video.instagramLink || '');
+    setVThumbnail(video.thumbnail || video.thumbnailUrl || '');
     setVGenre(video.genre || '');
     setVYear(video.year || '');
     setVDescription(video.description || '');
@@ -355,8 +382,12 @@ export default function Dashboard() {
 
   const handleSaveVideo = async (e) => {
     e.preventDefault();
-    if (!vTitle.trim() || !vYoutubeUrl.trim()) {
-      setVFormError('Title and YouTube Link are required.');
+    if (!vTitle.trim()) {
+      setVFormError('Title is required.');
+      return;
+    }
+    if (!vYoutubeUrl.trim() && !vInstagramUrl.trim()) {
+      setVFormError('Please provide either a YouTube video link or an Instagram link.');
       return;
     }
 
@@ -366,6 +397,8 @@ export default function Dashboard() {
       const videoData = {
         title: vTitle.trim(),
         youtubeUrl: vYoutubeUrl.trim(),
+        instagramUrl: vInstagramUrl.trim(),
+        thumbnail: vThumbnail.trim(),
         genre: vGenre.trim() || 'Documentary',
         year: vYear.trim() || '2025',
         description: vDescription.trim()
@@ -714,17 +747,79 @@ export default function Dashboard() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">YouTube Video Link / URL</label>
+                  <input
+                    type="url"
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    value={vYoutubeUrl}
+                    onChange={(e) => setVYoutubeUrl(e.target.value)}
+                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                  />
+                  <p className="text-[10px] text-white/40 mt-1">Full YouTube video link (opens in site video player).</p>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Instagram Reel / Post Link</label>
+                  <input
+                    type="url"
+                    placeholder="https://www.instagram.com/reel/... or /p/..."
+                    value={vInstagramUrl}
+                    onChange={(e) => setVInstagramUrl(e.target.value)}
+                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                  />
+                  <p className="text-[10px] text-white/40 mt-1">Instagram link (directly opens Instagram on click).</p>
+                </div>
+              </div>
+
               <div>
-                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">YouTube Video Link / URL</label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  value={vYoutubeUrl}
-                  onChange={(e) => setVYoutubeUrl(e.target.value)}
-                  className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
-                />
-                <p className="text-[10px] text-white/40 mt-1">Paste any full YouTube video link or share URL.</p>
+                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Custom Video Thumbnail Photograph</label>
+                <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                  <div className="relative w-36 aspect-[16/10] rounded-xl overflow-hidden bg-black border border-white/20 shrink-0">
+                    {vThumbnail ? (
+                      <img src={vThumbnail} alt="Thumbnail preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-white/25 text-[10px]">
+                        <FileImage className="w-6 h-6 mb-1 opacity-50" />
+                        <span>No Image</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1 w-full space-y-2">
+                    <input
+                      type="text"
+                      placeholder="Paste Custom Thumbnail Image URL"
+                      value={vThumbnail}
+                      onChange={(e) => setVThumbnail(e.target.value)}
+                      className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-3 py-2 text-xs text-white placeholder-white/20 outline-none transition-colors"
+                    />
+                    <div>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        id="video-custom-thumb-upload"
+                        onChange={handleVideoThumbnailUpload}
+                        className="hidden"
+                      />
+                      <label
+                        htmlFor="video-custom-thumb-upload"
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-semibold uppercase tracking-wider text-white transition-all cursor-pointer"
+                      >
+                        {vThumbnailUploading ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <UploadIcon className="w-3.5 h-3.5" />
+                        )}
+                        <span>Upload Custom Thumbnail Photo</span>
+                      </label>
+                      {vThumbnailUploadError && (
+                        <p className="text-red-400 text-xs mt-1">{vThumbnailUploadError}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

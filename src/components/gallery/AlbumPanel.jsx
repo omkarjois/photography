@@ -42,24 +42,24 @@ export default function AlbumPanel({ album, isActive, onClick, onViewAlbum }) {
           )}
 
           <div className={`text-right transition-all duration-700 ${isActive ? 'scale-100' : 'scale-75 md:scale-100 origin-top-right'}`}>
-            <h1 className="text-5xl md:text-8xl lg:text-[120px] font-bold text-white leading-none tracking-tighter opacity-90">
+            <h1 className="text-5xl md:text-8xl lg:text-[120px] font-light text-white leading-none tracking-tighter opacity-90">
               {album.number}
             </h1>
-            {isActive && <p className="text-white/60 text-sm tracking-widest mt-2">[{album.year}]</p>}
+            {isActive && <p className="text-white/60 text-xs font-mono tracking-widest mt-2">[{album.year}]</p>}
           </div>
         </div>
 
         <div className="flex flex-col justify-end items-start gap-6 w-full z-10">
           <div>
-            <p className="text-xs md:text-sm font-semibold tracking-[0.2em] text-white/60 mb-2 uppercase">
+            <span className="text-[10px] md:text-xs font-mono tracking-[0.25em] text-white/60 mb-2 uppercase block">
               {album.genre}
-            </p>
-            <h2 className="text-3xl md:text-5xl lg:text-6xl font-bold text-white tracking-tight mb-2 flex items-center gap-4">
+            </span>
+            <h2 className="text-3xl md:text-5xl lg:text-6xl font-light text-white tracking-tight mb-2 flex items-center gap-4">
               {album.title}
               {!isActive && <ArrowRight className="w-6 h-6 opacity-0 group-hover:opacity-100 transition-opacity md:hidden" />}
             </h2>
 
-            <div className={`h-[2px] bg-white transition-all duration-700 mt-4
+            <div className={`h-[1px] bg-white/40 transition-all duration-700 mt-4
               ${isActive ? 'w-0 opacity-0' : 'w-12 opacity-100'}
             `}></div>
           </div>
@@ -72,7 +72,7 @@ export default function AlbumPanel({ album, isActive, onClick, onViewAlbum }) {
             }
             `}
           >
-            <p className="text-sm text-white/85 leading-relaxed font-light mb-6">
+            <p className="text-xs md:text-sm text-white/80 leading-relaxed font-light mb-6">
               {album.description}
             </p>
 
@@ -81,10 +81,10 @@ export default function AlbumPanel({ album, isActive, onClick, onViewAlbum }) {
                 e.stopPropagation();
                 onViewAlbum();
               }}
-              className="text-[10px] font-bold uppercase tracking-[0.2em] text-white border border-white/30 px-6 py-4 hover:bg-white hover:text-black transition-colors w-fit flex gap-6 items-center group/btn"
+              className="text-[10px] font-mono uppercase tracking-[0.2em] text-white border border-white/20 bg-white/5 hover:bg-white hover:text-black px-5 py-2.5 rounded-full transition-all duration-300 w-fit flex gap-4 items-center group/btn cursor-pointer"
             >
-              Explore Story
-              <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+              <span>Explore Story</span>
+              <ArrowRight className="w-3.5 h-3.5 group-hover/btn:translate-x-1 transition-transform" />
             </button>
           </div>
         </div>
