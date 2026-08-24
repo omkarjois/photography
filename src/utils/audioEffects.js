@@ -4,30 +4,66 @@ class AudioManager {
     this.ctx = null;
     this.muted = false;
     this.lastHoverTime = 0;
+    this.lastClickTime = 0;
+    this.hasUserInteracted = false;
+
+    // Listen for any user gesture to safely unlock audio context
+    if (typeof window !== 'undefined') {
+      const unlockAudio = () => {
+        this.hasUserInteracted = true;
+        this.unlock();
+        window.removeEventListener('click', unlockAudio, { capture: true });
+        window.removeEventListener('pointerdown', unlockAudio, { capture: true });
+        window.removeEventListener('touchstart', unlockAudio, { capture: true });
+        window.removeEventListener('keydown', unlockAudio, { capture: true });
+      };
+
+      window.addEventListener('click', unlockAudio, { capture: true, once: false });
+      window.addEventListener('pointerdown', unlockAudio, { capture: true, once: false });
+      window.addEventListener('touchstart', unlockAudio, { capture: true, once: false });
+      window.addEventListener('keydown', unlockAudio, { capture: true, once: false });
+    }
+  }
+
+  unlock() {
+    if (!this.ctx && typeof window !== 'undefined') {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          this.ctx = new AudioCtx();
+        } catch (e) {}
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
   }
 
   init() {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
+        try {
+          this.ctx = new AudioCtx();
+        } catch (e) {}
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    if (this.ctx && this.ctx.state === 'suspended' && this.hasUserInteracted) {
+      this.ctx.resume().catch(() => {});
     }
   }
 
   // Deep, warm tactile mechanical thud on hover (like a heavy camera dial or wooden gear notch)
   playHover() {
     if (this.muted) return;
+    if (!this.hasUserInteracted) return; // Prevent autoplay violation before user clicks
     const nowMs = Date.now();
     if (nowMs - this.lastHoverTime < 50) return;
     this.lastHoverTime = nowMs;
 
     try {
       this.init();
-      if (!this.ctx) return;
+      if (!this.ctx || this.ctx.state !== 'running') return;
 
       const now = this.ctx.currentTime;
       
@@ -79,6 +115,11 @@ class AudioManager {
   // Deep, rich mechanical camera shutter snap on click
   playClick() {
     if (this.muted) return;
+    this.hasUserInteracted = true;
+    const nowMs = Date.now();
+    if (nowMs - this.lastClickTime < 35) return; // Prevent double-trigger from nested/capture events
+    this.lastClickTime = nowMs;
+
     try {
       this.init();
       if (!this.ctx) return;

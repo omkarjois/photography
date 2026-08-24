@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
+import { fetchAlbumsFromFirestore } from '../../services/portfolioService';
 
 export default function SplashScreen({ onComplete }) {
   const subtitleText = "wildlife · nature";
@@ -8,6 +9,45 @@ export default function SplashScreen({ onComplete }) {
   const [displayedSubtitle, setDisplayedSubtitle] = useState("");
   const [isTypingDone, setIsTypingDone] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
+
+  // Background preloading of spiral staircase images and assets
+  useEffect(() => {
+    const preloadImage = (rawUrl) => {
+      if (!rawUrl) return;
+      let url = rawUrl;
+      if (url.includes('firebasestorage.googleapis.com')) {
+        url = `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&q=90`;
+      }
+
+      // Preload via Image object to warm HTTP, GPU, and disk cache
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = url;
+
+      if (url !== rawUrl) {
+        const rawImg = new Image();
+        rawImg.crossOrigin = 'anonymous';
+        rawImg.src = rawUrl;
+      }
+    };
+
+    // Fetch latest cloud albums from Firestore and preload in background
+    fetchAlbumsFromFirestore()
+      .then((cloudAlbums) => {
+        if (cloudAlbums && cloudAlbums.length > 0) {
+          cloudAlbums.forEach((album) => {
+            preloadImage(album.image);
+            preloadImage(album.coverImage);
+            if (album.photos) {
+              album.photos.slice(0, 4).forEach((photo) => preloadImage(photo.url));
+            }
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('Background preload of cloud albums:', err);
+      });
+  }, []);
 
   // Mouse tracking for subtle 3D parallax tilt
   const mouseX = useMotionValue(0);
@@ -44,9 +84,18 @@ export default function SplashScreen({ onComplete }) {
     return () => clearTimeout(startDelay);
   }, []);
 
+  // Broadcast splash screen active state on mount and cleanup
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('splash-toggle', { detail: { active: true } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('splash-toggle', { detail: { active: false } }));
+    };
+  }, []);
+
   const handleEnter = () => {
     soundFx.playClick();
     window.dispatchEvent(new CustomEvent('set-bg-music', { detail: { play: true } }));
+    window.dispatchEvent(new CustomEvent('splash-toggle', { detail: { active: false } }));
     setIsExiting(true);
     setTimeout(() => {
       if (onComplete) onComplete();
@@ -65,13 +114,18 @@ export default function SplashScreen({ onComplete }) {
         transition: { duration: 0.65, ease: [0.16, 1, 0.3, 1] } 
       } : { 
         opacity: 1, 
-        scale: 1,
+        scale: 1, 
         filter: 'blur(0px)' 
       }}
       className="fixed inset-0 z-[100] bg-[#050505] flex flex-col items-center justify-center text-white pointer-events-auto select-none overflow-hidden px-6 [perspective:1200px]"
     >
-      {/* Deep Dark Ambient Background Grid */}
-      <div className="absolute inset-0 bg-grid-system pointer-events-none opacity-35" />
+      {/* Studio Spotlight Vignette without grids */}
+      <div 
+        className="absolute inset-0 pointer-events-none" 
+        style={{
+          background: 'radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.08) 0%, rgba(5, 5, 5, 0.6) 60%, #050505 95%)'
+        }}
+      />
 
       {/* Floating Ambient Atmosphere Luminous Particles */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -115,7 +169,7 @@ export default function SplashScreen({ onComplete }) {
           className="relative flex items-center justify-center mb-6"
         >
           {/* Ambient Breathing Backlight Aura */}
-          <div className="absolute inset-0 w-44 h-44 sm:w-56 sm:h-56 rounded-full bg-white/[0.04] blur-3xl pointer-events-none animate-pulse" />
+          <div className="absolute inset-0 w-44 h-44 sm:w-64 sm:h-64 rounded-full bg-white/[0.04] blur-3xl pointer-events-none animate-pulse" />
 
           {/* Logo with Natural Subtle Floating Animation */}
           <motion.div
@@ -127,7 +181,7 @@ export default function SplashScreen({ onComplete }) {
               repeat: Infinity,
               ease: 'easeInOut'
             }}
-            className="w-44 h-44 sm:w-52 sm:h-52 relative flex items-center justify-center"
+            className="w-44 h-44 sm:w-64 sm:h-64 relative flex items-center justify-center"
           >
             <img
               src="/logo.png"
@@ -136,20 +190,6 @@ export default function SplashScreen({ onComplete }) {
             />
           </motion.div>
         </motion.div>
-
-        {/* Typewriting Subtitle: "wildlife · nature" */}
-        <div className="min-h-[2.5rem] sm:min-h-[3rem] flex items-center justify-center mb-8">
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-white lowercase leading-tight flex items-center"
-          >
-            {displayedSubtitle}
-            {!isTypingDone && (
-              <span className="inline-block w-0.5 h-6 sm:h-8 bg-white ml-1.5 animate-pulse align-middle" />
-            )}
-          </motion.p>
-        </div>
 
         {/* Interactive Entrance Button with Soft Ambient Pulsing Ring */}
         <motion.div
@@ -163,10 +203,9 @@ export default function SplashScreen({ onComplete }) {
 
           <button
             onClick={handleEnter}
-            onMouseEnter={() => soundFx.playHover()}
             className="relative z-10 px-8 py-3 rounded-full bg-white text-black hover:bg-white/90 shadow-[0_15px_40px_rgba(0,0,0,0.9),0_0_20px_rgba(255,255,255,0.2)] text-xs sm:text-sm font-semibold tracking-tight lowercase transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none"
           >
-            enter with sound
+            enter
           </button>
         </motion.div>
       </motion.div>

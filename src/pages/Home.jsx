@@ -5,19 +5,32 @@ import { useGallery } from '../hooks/useGallery';
 import SplashScreen from '../components/layout/SplashScreen';
 import SEO from '../components/common/SEO';
 import SpiralShowcase from '../components/gallery/SpiralShowcase';
-import { portfolioData } from '../data/portfolioData';
+
+// Module-level cache to track splash screen completion during the session
+let hasSeenSplashSession = false;
 
 export default function Home() {
   const { albums, loading } = useGallery();
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return !hasSeenSplashSession && sessionStorage.getItem('has_entered_wildlens') !== 'true';
+  });
   const navigate = useNavigate();
+
+  const handleSplashComplete = () => {
+    hasSeenSplashSession = true;
+    try {
+      sessionStorage.setItem('has_entered_wildlens', 'true');
+    } catch (e) {}
+    setShowSplash(false);
+  };
 
   const handleViewAlbum = (id) => {
     const cleanId = id ? id.split('-dup-')[0] : id;
     navigate(`/portfolio/${cleanId}`);
   };
 
-  const albumSource = (albums && albums.length > 0) ? albums : portfolioData;
+  const albumSource = (albums && albums.length > 0) ? albums : [];
 
   return (
     <div className="w-full h-screen bg-transparent text-white selection:bg-white selection:text-black overflow-hidden relative">
@@ -31,7 +44,7 @@ export default function Home() {
         {showSplash && (
           <SplashScreen 
             key="splash" 
-            onComplete={() => setShowSplash(false)} 
+            onComplete={handleSplashComplete} 
           />
         )}
       </AnimatePresence>

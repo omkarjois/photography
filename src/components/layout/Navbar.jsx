@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { soundFx } from '../../utils/audioEffects';
+import { usePageTransition } from '../../context/PageTransitionContext';
 
 // Clean inline SVGs for social action buttons
 const InstagramIcon = () => (
@@ -30,9 +31,46 @@ const WhatsAppIcon = () => (
 );
 
 export default function Navbar() {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isSplashActive, setIsSplashActive] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.pathname !== '/') return false;
+    return sessionStorage.getItem('has_entered_wildlens') !== 'true';
+  });
+
+  useEffect(() => {
+    if (location.pathname !== '/') {
+      setIsSplashActive(false);
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleLightboxToggle = (e) => {
+      setIsLightboxOpen(!!e.detail?.open);
+    };
+    const handleSplashToggle = (e) => {
+      setIsSplashActive(!!e.detail?.active);
+    };
+
+    window.addEventListener('lightbox-toggle', handleLightboxToggle);
+    window.addEventListener('splash-toggle', handleSplashToggle);
+
+    return () => {
+      window.removeEventListener('lightbox-toggle', handleLightboxToggle);
+      window.removeEventListener('splash-toggle', handleSplashToggle);
+    };
+  }, []);
+
+  // Broadcast menu open state so background audio controls hide during open menu
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('menu-toggle', { detail: { open: isMenuOpen } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('menu-toggle', { detail: { open: false } }));
+    };
+  }, [isMenuOpen]);
 
   const menuItems = [
     { label: 'works', path: '/' },
@@ -40,43 +78,80 @@ export default function Navbar() {
     { label: 'about', path: '/about' },
   ];
 
+  const { navigateWithTransition } = usePageTransition();
+
   const handleNavigate = (path) => {
     soundFx.playClick();
     setIsMenuOpen(false);
-    navigate(path);
+    navigateWithTransition(path);
   };
+
+  const getPageIndicator = () => {
+    if (location.pathname === '/films' || location.pathname === '/videos') return 'films';
+    if (location.pathname === '/about' || location.pathname === '/contact') return 'about';
+    return null;
+  };
+  const pageIndicator = getPageIndicator();
+  const isFilmsPage = location.pathname === '/films' || location.pathname === '/videos';
+
+  // Hide Navbar completely on Splash Screen and Lightbox Modal
+  if (isSplashActive || isLightboxOpen) return null;
 
   return (
     <>
       {/* Persistent Top Navigation Bar */}
-      <nav className="fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center text-white pointer-events-none select-none">
-        {/* Top Left Logo / Photographer Mark */}
-        <Link 
-          to="/"
-          onMouseEnter={() => soundFx.playHover()}
-          onClick={() => soundFx.playClick()}
-          className="flex items-center gap-2.5 cursor-pointer group pointer-events-auto"
+      <nav className="fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center pointer-events-none select-none">
+        {/* Top Left Logo / Photographer Mark Pill */}
+        <button 
+          onClick={() => {
+            soundFx.playClick();
+            navigateWithTransition('/');
+          }}
+          className={`pointer-events-auto px-5 h-9 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 cursor-pointer border-none group shadow-lg ${
+            isFilmsPage 
+              ? 'bg-white text-black hover:bg-white/90 shadow-black/10' 
+              : 'bg-black text-white hover:bg-black/90'
+          }`}
         >
-          <img src="/logo.png" alt="Logo" className="w-8 h-8 object-contain opacity-100 drop-shadow-[0_2px_10px_rgba(255,255,255,0.2)] brightness-125 transition-transform group-hover:scale-105" />
-          <span className="text-sm md:text-base font-semibold tracking-tight text-white/95 group-hover:text-white transition-colors lowercase leading-none">
+          <img src="/logo.png" alt="Logo" className={`w-4.5 h-4.5 object-contain opacity-100 transition-transform group-hover:scale-105 ${isFilmsPage ? '' : 'brightness-125'}`} />
+          <span className={`text-xs md:text-sm font-semibold tracking-tight transition-colors lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95 group-hover:text-white'}`}>
             omkar jois
           </span>
-        </Link>
+        </button>
         
-        {/* Top Right "menu •" White Pill Button */}
+        {/* Center Page Indicator Pill */}
+        {pageIndicator ? (
+          <div className={`pointer-events-auto px-5 h-9 rounded-full flex items-center gap-1.5 shadow-lg border-none ${
+            isFilmsPage 
+              ? 'bg-white text-black shadow-black/10' 
+              : 'bg-black text-white'
+          }`}>
+            <span className={`text-xs md:text-sm font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95'}`}>
+              {pageIndicator}
+            </span>
+            <span className={`w-1.5 h-1.5 rounded-full block ${isFilmsPage ? 'bg-black' : 'bg-white'}`} />
+          </div>
+        ) : (
+          <div className="w-0" />
+        )}
+
+        {/* Top Right "menu •" Pill Button */}
         <button
           onClick={() => {
             soundFx.playClick();
             setIsMenuOpen(true);
           }}
-          onMouseEnter={() => soundFx.playHover()}
-          className="pointer-events-auto px-5 py-2 rounded-full bg-white text-black hover:bg-white/90 shadow-[0_10px_25px_rgba(0,0,0,0.8)] flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer border-none group"
+          className={`pointer-events-auto px-5 h-9 rounded-full flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer border-none group shadow-lg ${
+            isFilmsPage 
+              ? 'bg-black text-white hover:bg-black/90' 
+              : 'bg-white text-black hover:bg-white/90'
+          }`}
           aria-label="Open Navigation Menu"
         >
-          <span className="text-xs md:text-sm font-semibold tracking-tight text-black lowercase">
+          <span className={`text-xs md:text-sm font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-white' : 'text-black'}`}>
             menu
           </span>
-          <span className="w-1.5 h-1.5 rounded-full bg-black block group-hover:scale-125 transition-transform" />
+          <span className={`w-1.5 h-1.5 rounded-full block group-hover:scale-125 transition-transform ${isFilmsPage ? 'bg-white' : 'bg-black'}`} />
         </button>
       </nav>
 
@@ -94,32 +169,39 @@ export default function Navbar() {
                 soundFx.playClick();
                 setIsMenuOpen(false);
               }}
-              className="absolute inset-0 bg-black/20 backdrop-blur-[2px] cursor-pointer"
+              className="absolute inset-0 bg-black/35 backdrop-blur-[3px] cursor-pointer"
             />
 
-            {/* Frosted Translucent Glass Card Menu Container */}
+            {/* Dynamic Viewport (100dvh) Safe-Area Aware Menu Container */}
             <motion.div
               initial={{ x: '100%', opacity: 0.8, scale: 0.96 }}
               animate={{ x: 0, opacity: 1, scale: 1 }}
-              exit={{ x: '100%', opacity: 0, scale: 0.96 }}
+              exit={{ x: '100%', opacity: 0, scale: 1 }}
               transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className="relative z-10 w-full sm:w-[420px] md:w-[480px] h-[calc(100vh-1.5rem)] sm:h-[calc(100vh-2.5rem)] my-auto m-3 sm:mr-6 bg-white backdrop-blur-3xl text-black rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] border border-white/60 flex flex-col justify-between p-7 sm:p-10 md:p-12 overflow-hidden select-none"
+              className={`relative z-10 w-[calc(100vw-1rem)] sm:w-[420px] md:w-[460px] h-[calc(100dvh-1.25rem)] sm:h-[calc(100dvh-2.5rem)] max-h-[100dvh] my-auto m-2 sm:mr-6 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] flex flex-col justify-between p-6 sm:p-9 md:p-11 pb-[max(1.5rem,calc(env(safe-area-inset-bottom)+1rem))] pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] overflow-y-auto select-none ${
+                isFilmsPage 
+                  ? 'bg-black text-white border border-white/20' 
+                  : 'bg-white text-black border border-white/60'
+              }`}
             >
-              {/* Top Header: "close" + Black Circle (X) Button */}
+              {/* Top Header: "close" + Circle (X) Button */}
               <div className="w-full flex items-center justify-end">
                 <button
                   onClick={() => {
                     soundFx.playClick();
                     setIsMenuOpen(false);
                   }}
-                  onMouseEnter={() => soundFx.playHover()}
                   className="flex items-center gap-2 group cursor-pointer border-none bg-transparent"
                   aria-label="Close Menu"
                 >
-                  <span className="text-xs sm:text-sm font-semibold tracking-tight text-black lowercase group-hover:opacity-70 transition-opacity">
+                  <span className={`text-xs sm:text-sm font-semibold tracking-tight lowercase group-hover:opacity-70 transition-opacity ${
+                    isFilmsPage ? 'text-white' : 'text-black'
+                  }`}>
                     close
                   </span>
-                  <div className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center group-hover:scale-110 transition-transform shadow-md">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform shadow-md ${
+                    isFilmsPage ? 'bg-white text-black' : 'bg-black text-white'
+                  }`}>
                     <X className="w-4 h-4 stroke-[2.5]" />
                   </div>
                 </button>
@@ -138,11 +220,12 @@ export default function Navbar() {
                     >
                       <button
                         onClick={() => handleNavigate(item.path)}
-                        onMouseEnter={() => soundFx.playHover()}
                         className="group flex items-center text-left cursor-pointer border-none bg-transparent py-1 w-full"
                       >
-                        <span className={`text-4xl sm:text-5xl md:text-6xl font-medium tracking-tight lowercase leading-[1.08] transition-all duration-300 group-hover:translate-x-3 ${
-                          isActive ? 'text-black' : 'text-black/85 group-hover:text-black'
+                        <span className={`text-2xl sm:text-3xl md:text-4xl font-medium tracking-tight lowercase leading-[1.12] transition-all duration-300 group-hover:translate-x-2 ${
+                          isActive 
+                            ? (isFilmsPage ? 'text-white' : 'text-black') 
+                            : (isFilmsPage ? 'text-white/70 group-hover:text-white' : 'text-black/80 group-hover:text-black')
                         }`}>
                           {item.label}
                         </span>
@@ -152,25 +235,29 @@ export default function Navbar() {
                 })}
               </div>
 
-              {/* Bottom Footer: Email + Black Social Icon Buttons */}
-              <div className="w-full flex flex-col gap-5 pt-6 border-t border-black/10">
+              {/* Bottom Footer: Email + Social Icon Buttons */}
+              <div className={`w-full flex flex-col gap-5 pt-6 border-t ${
+                isFilmsPage ? 'border-white/15' : 'border-black/10'
+              }`}>
                 {/* Email Address */}
                 <a
                   href="mailto:omkarjois2003@gmail.com"
-                  onMouseEnter={() => soundFx.playHover()}
-                  className="text-xs sm:text-sm font-semibold text-black/80 hover:text-black transition-colors lowercase tracking-tight w-max"
+                  className={`text-xs sm:text-sm font-semibold transition-colors lowercase tracking-tight w-max ${
+                    isFilmsPage ? 'text-white/80 hover:text-white' : 'text-black/80 hover:text-black'
+                  }`}
                 >
                   omkarjois2003@gmail.com
                 </a>
 
-                {/* Social Icon Filled Black Circles */}
+                {/* Social Icon Filled Circles */}
                 <div className="flex items-center gap-2.5">
                   <a
                     href="https://www.instagram.com/omkarjoisphotography/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    onMouseEnter={() => soundFx.playHover()}
-                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-sm ${
+                      isFilmsPage ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}
                     aria-label="Instagram"
                   >
                     <InstagramIcon />
@@ -180,8 +267,9 @@ export default function Navbar() {
                     href="https://www.youtube.com/@omkarjois1554"
                     target="_blank"
                     rel="noopener noreferrer"
-                    onMouseEnter={() => soundFx.playHover()}
-                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-sm ${
+                      isFilmsPage ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}
                     aria-label="YouTube"
                   >
                     <YoutubeIcon />
@@ -191,8 +279,9 @@ export default function Navbar() {
                     href="https://wa.me/918088202741"
                     target="_blank"
                     rel="noopener noreferrer"
-                    onMouseEnter={() => soundFx.playHover()}
-                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-sm ${
+                      isFilmsPage ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}
                     aria-label="WhatsApp"
                   >
                     <WhatsAppIcon />
@@ -202,8 +291,9 @@ export default function Navbar() {
                     href="https://twitter.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    onMouseEnter={() => soundFx.playHover()}
-                    className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center hover:scale-110 transition-transform shadow-sm"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center hover:scale-110 transition-transform shadow-sm ${
+                      isFilmsPage ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}
                     aria-label="X / Twitter"
                   >
                     <XTwitterIcon />

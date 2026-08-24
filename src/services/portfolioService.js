@@ -284,32 +284,7 @@ export const extractYoutubeId = (url) => {
   return '';
 };
 
-export const defaultVideos = [
-  {
-    id: 'vid-nagarhole-expedition',
-    title: 'Nagarhole Monsoon Wildlife Expedition',
-    youtubeUrl: 'https://www.youtube.com/watch?v=ysz5S6PUM-U',
-    youtubeId: 'ysz5S6PUM-U',
-    thumbnail: 'https://img.youtube.com/vi/ysz5S6PUM-U/hqdefault.jpg',
-    genre: 'Wildlife Expedition',
-    year: '2025',
-    description: 'Traversing the dense emerald rainforests of Nagarhole during peak monsoon season documenting apex predators.',
-    sequence: 0,
-    number: '01'
-  },
-  {
-    id: 'vid-bandipur-story',
-    title: 'Shadows of Bandipur: In Search of Leopards',
-    youtubeUrl: 'https://www.youtube.com/watch?v=LXb3EKWsInQ',
-    youtubeId: 'LXb3EKWsInQ',
-    thumbnail: 'https://img.youtube.com/vi/LXb3EKWsInQ/hqdefault.jpg',
-    genre: 'Documentary',
-    year: '2024',
-    description: 'A deep dive into the dry deciduous timberland of Bandipur National Park tracking elusive big cats.',
-    sequence: 1,
-    number: '02'
-  }
-];
+export const defaultVideos = [];
 
 // Fetch all videos from Firestore
 export const fetchVideosFromFirestore = async () => {
@@ -322,15 +297,11 @@ export const fetchVideosFromFirestore = async () => {
       videoList.push({ ...docSnap.data(), id: docSnap.id });
     });
 
-    if (videoList.length === 0) {
-      return defaultVideos;
-    }
-
     videoList.sort((a, b) => (a.number || '').localeCompare(b.number || ''));
     return videoList;
   } catch (err) {
-    console.warn("Could not fetch videos from Firestore, falling back to default data:", err);
-    return defaultVideos;
+    console.warn("Could not fetch videos from Firestore:", err);
+    return [];
   }
 };
 
@@ -351,7 +322,7 @@ export const createVideoInFirestore = async (videoInput, currentVideos) => {
     youtubeUrl: youtubeUrl,
     youtubeId: youtubeId,
     instagramUrl: videoInput.instagramUrl || '',
-    thumbnail: videoInput.thumbnail || defaultThumb || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1200',
+    thumbnail: videoInput.thumbnail || defaultThumb || '',
     genre: videoInput.genre || 'Film',
     year: videoInput.year || new Date().getFullYear().toString(),
     description: videoInput.description || '',

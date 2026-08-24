@@ -121,14 +121,16 @@ export default function Portfolio() {
 
       {/* Ambient Glow in Background matching current active album */}
       <div className="fixed inset-0 w-full h-full pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120vw] h-[120vh]">
-          <img
-            key={activeAlbum.id}
-            src={activeAlbum.image}
-            alt="background dynamic blur"
-            className="w-full h-full object-cover opacity-20 filter blur-[120px] transition-all duration-1000 scale-110"
-          />
-        </div>
+        {activeAlbum?.image && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120vw] h-[120vh]">
+            <img
+              key={activeAlbum.id}
+              src={activeAlbum.image}
+              alt=""
+              className="w-full h-full object-cover opacity-20 filter blur-[120px] transition-all duration-1000 scale-110"
+            />
+          </div>
+        )}
         <div className="absolute inset-0 bg-[#050505]/85"></div>
       </div>
 
@@ -154,11 +156,15 @@ export default function Portfolio() {
           >
             {/* Cover Image */}
             <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl mb-4 border border-white/10 bg-black">
-              <img
-                src={album.image}
-                alt={album.title}
-                className="w-full h-full object-cover"
-              />
+              {album.image ? (
+                <img
+                  src={album.image}
+                  alt={album.title}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-black" />
+              )}
               <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md border border-white/15 px-2.5 py-0.5 rounded-full text-[9px] font-mono tracking-widest text-white/90">
                 {album.number} // 0{totalAlbums}
               </div>
@@ -291,11 +297,15 @@ export default function Portfolio() {
               >
                 {/* Horizontal Cover Image Container - Full Color */}
                 <div className="relative aspect-[16/10] sm:aspect-[16/9] w-full overflow-hidden rounded-2xl md:rounded-3xl mb-4 sm:mb-5 border border-white/10 bg-black">
-                  <img
-                    src={album.image}
-                    alt={album.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-out"
-                  />
+                  {album.image ? (
+                    <img
+                      src={album.image}
+                      alt={album.title}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-out"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-black" />
+                  )}
 
                   {/* Top Badge Overlay */}
                   <div className="absolute top-4 left-4 sm:top-5 sm:left-5 bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1 rounded-full text-[10px] font-mono tracking-widest text-white/90">

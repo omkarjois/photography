@@ -1,0 +1,332 @@
+import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { soundFx } from '../../utils/audioEffects';
+
+const InstagramIcon = ({ className = "w-4 h-4" }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+  </svg>
+);
+
+const YoutubeIcon = ({ className = "w-4 h-4" }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+  </svg>
+);
+
+/**
+ * Distribute and interleave horizontal (YouTube) and vertical (Instagram Reels)
+ * videos into an aesthetically pleasing, balanced column layout.
+ */
+function distributeAndInterleave(items, numCols = 3) {
+  if (!items || items.length === 0) return Array.from({ length: numCols }, () => []);
+
+  // Classify video items by orientation
+  const verticals = [];
+  const horizontals = [];
+
+  items.forEach((item) => {
+    const isInstaOnly = !!item.instagramUrl && !item.youtubeUrl;
+    const isVertical = item.aspectRatio === 'vertical' || item.aspectRatio === '9:16' || isInstaOnly;
+    if (isVertical) {
+      verticals.push({ ...item, isVertical: true });
+    } else {
+      horizontals.push({ ...item, isVertical: false });
+    }
+  });
+
+  const columns = Array.from({ length: numCols }, () => []);
+  const colHeights = Array(numCols).fill(0);
+
+  // Interleave queue: alternating horizontal and vertical cards
+  const interleavedList = [];
+  const maxLen = Math.max(verticals.length, horizontals.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i % 2 === 0) {
+      if (verticals[i]) interleavedList.push(verticals[i]);
+      if (horizontals[i]) interleavedList.push(horizontals[i]);
+    } else {
+      if (horizontals[i]) interleavedList.push(horizontals[i]);
+      if (verticals[i]) interleavedList.push(verticals[i]);
+    }
+  }
+
+  verticals.slice(maxLen).forEach(v => interleavedList.push(v));
+  horizontals.slice(maxLen).forEach(h => interleavedList.push(h));
+
+  const finalList = interleavedList.length > 0 ? interleavedList : items;
+
+  // Place each card in the shortest column for balance
+  finalList.forEach((item) => {
+    let minColIdx = 0;
+    let minHeight = colHeights[0];
+    for (let c = 1; c < numCols; c++) {
+      if (colHeights[c] < minHeight) {
+        minHeight = colHeights[c];
+        minColIdx = c;
+      }
+    }
+
+    columns[minColIdx].push(item);
+    colHeights[minColIdx] += item.isVertical ? 1.77 : 0.56;
+  });
+
+  return columns;
+}
+
+export default function MasonryFilmsGrid({ videos, onSelectVideo, isPaused = false }) {
+  const containerRef = useRef(null);
+  const [isDesktop, setIsDesktop] = useState(false);
+  const velocityRef = useRef(0);
+  const touchStartYRef = useRef(0);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsDesktop(window.innerWidth >= 1024);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // 2 columns on mobile/tablet (< 1024px), 4 columns on desktop (>= 1024px)
+  const numColumns = isDesktop ? 4 : 2;
+
+  const columns = useMemo(() => {
+    return distributeAndInterleave(videos, numColumns);
+  }, [videos, numColumns]);
+
+  // Global user wheel and touch listeners for interactive scroll acceleration
+  useEffect(() => {
+    const handleWheel = (e) => {
+      velocityRef.current += (e.deltaY + (e.deltaX || 0)) * 0.16;
+    };
+
+    const handleTouchStart = (e) => {
+      if (e.touches.length > 0) {
+        touchStartYRef.current = e.touches[0].clientY;
+      }
+    };
+
+    const handleTouchMove = (e) => {
+      if (e.touches.length > 0) {
+        const currentY = e.touches[0].clientY;
+        const delta = touchStartYRef.current - currentY;
+        touchStartYRef.current = currentY;
+        velocityRef.current += delta * 0.35;
+      }
+    };
+
+    window.addEventListener('wheel', handleWheel, { passive: true });
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+
+    return () => {
+      window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+    };
+  }, []);
+
+  // Centralized smooth velocity decay loop
+  useEffect(() => {
+    let animId;
+    let lastTime = performance.now();
+
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!isPaused) {
+        // Organic exponential velocity decay independent of framerate
+        velocityRef.current *= Math.pow(0.92, dt * 60);
+        if (Math.abs(velocityRef.current) < 0.001) velocityRef.current = 0;
+      }
+
+      animId = requestAnimationFrame(loop);
+    };
+
+    animId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(animId);
+  }, [isPaused]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="fixed inset-0 w-full h-full h-[100dvh] bg-[#fbfbfb] px-0 pt-0 pb-0 select-none overflow-hidden touch-none"
+    >
+      {/* 2-Column on Mobile/Tablet, 4-Column on Desktop with Alternating Speeds */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 md:gap-7 lg:gap-9 w-full h-full">
+        {columns.map((colItems, colIdx) => (
+          <InfiniteColumnTrack
+            key={colIdx}
+            colIdx={colIdx}
+            items={colItems}
+            onSelectVideo={onSelectVideo}
+            isPaused={isPaused}
+            velocityRef={velocityRef}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * High-Performance Infinite Loop Column Track with Subpixel-Accurate Modulo
+ */
+function InfiniteColumnTrack({ colIdx, items, onSelectVideo, isPaused, velocityRef }) {
+  const trackRef = useRef(null);
+  const firstItemRef = useRef(null);
+  const secondSetStartRef = useRef(null);
+  const posRef = useRef(0);
+  const loopDistanceRef = useRef(0);
+
+  // Speed multiplier: Columns 1 & 3 at base speed, Columns 2 & 4 at matching faster speed
+  const isFasterCol = colIdx % 2 === 1;
+  const speedMultiplier = isFasterCol ? 1.55 : 0.9;
+  const baseDriftSpeed = 0.22; // gentle, elegant downward drift
+
+  // Repeat items 4 times in a single continuous flat list
+  const repeatCount = 4;
+  const flatItems = useMemo(() => {
+    if (!items || items.length === 0) return [];
+    let list = [];
+    for (let i = 0; i < repeatCount; i++) {
+      list.push(...items.map((item, idx) => ({ ...item, _repeatBatch: i, _origIdx: idx })));
+    }
+    return list;
+  }, [items]);
+
+  // Measure exact pixel distance between Batch 0 start and Batch 1 start (including all exact gaps)
+  useEffect(() => {
+    const measure = () => {
+      if (firstItemRef.current && secondSetStartRef.current) {
+        const dist = secondSetStartRef.current.offsetTop - firstItemRef.current.offsetTop;
+        if (dist > 0) {
+          loopDistanceRef.current = dist;
+        }
+      }
+    };
+
+    measure();
+
+    const observer = new ResizeObserver(measure);
+    if (trackRef.current) observer.observe(trackRef.current);
+    window.addEventListener('resize', measure);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [items]);
+
+  // 60FPS / 120FPS Direct RAF transform loop with delta time
+  useEffect(() => {
+    let animId;
+    let lastTime = performance.now();
+
+    const tick = (now) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!isPaused && trackRef.current) {
+        const frameDelta = (baseDriftSpeed * speedMultiplier * dt * 60) + (velocityRef.current * (isFasterCol ? 1.15 : 0.85) * dt * 60);
+        posRef.current += frameDelta;
+
+        const loopDist = loopDistanceRef.current;
+        if (loopDist > 0) {
+          // Wrap modulo exact loop distance so there is zero pixel jump or glitch
+          posRef.current = ((posRef.current % loopDist) + loopDist) % loopDist;
+        }
+
+        trackRef.current.style.transform = `translate3d(0, -${posRef.current}px, 0)`;
+      }
+
+      animId = requestAnimationFrame(tick);
+    };
+
+    animId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animId);
+  }, [isPaused, speedMultiplier, isFasterCol, velocityRef]);
+
+  if (items.length === 0) return <div className="w-full h-full" />;
+
+  return (
+    <div className="relative w-full h-full overflow-hidden">
+      <div
+        ref={trackRef}
+        className="flex flex-col gap-3 sm:gap-5 md:gap-7 lg:gap-9 w-full will-change-transform"
+      >
+        {flatItems.map((video, idx) => {
+          const isFirstItem = idx === 0;
+          const isSecondSetStart = idx === items.length;
+
+          return (
+            <div
+              key={`${video._repeatBatch}-${video.id || video._origIdx}`}
+              ref={isFirstItem ? firstItemRef : isSecondSetStart ? secondSetStartRef : null}
+              className="w-full shrink-0"
+            >
+              <FilmCard
+                video={video}
+                onSelect={() => onSelectVideo(video)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Minimalist Full-Bleed Film Card in Inverted Light Theme
+ */
+function FilmCard({ video, onSelect }) {
+  const isInstagram = !!video.instagramUrl && (!video.youtubeUrl || video.youtubeUrl.trim() === '');
+  const thumbUrl = video.image || video.thumbnail || video.thumbnailUrl || video.coverImage || '';
+
+  const rawTitle = video.title || '';
+  const displayTitle = rawTitle.length > 30 ? `${rawTitle.slice(0, 30)}...` : rawTitle;
+
+  return (
+    <div
+      onClick={() => {
+        soundFx.playClick();
+        onSelect();
+      }}
+      onMouseEnter={() => {
+        soundFx.playHover();
+      }}
+      className="group relative w-full overflow-hidden bg-[#fbfbfb] cursor-pointer shrink-0"
+    >
+      {/* Natural Aspect Ratio Image (No crop, no distortion) */}
+      {thumbUrl ? (
+        <img
+          src={thumbUrl}
+          alt={displayTitle || 'Film preview'}
+          className="w-full h-auto block object-contain transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+          loading="lazy"
+        />
+      ) : (
+        <div className="w-full aspect-[16/9] bg-neutral-200 flex items-center justify-center text-black/30 font-mono text-xs">
+          NO THUMBNAIL
+        </div>
+      )}
+
+      {/* TOP RIGHT: Clean White Platform Icon */}
+      <div className="absolute top-4 right-4 z-20 pointer-events-none text-white">
+        {isInstagram ? <InstagramIcon className="w-4 h-4 text-white" /> : <YoutubeIcon className="w-4 h-4 text-white" />}
+      </div>
+
+      {/* BOTTOM: Video Title in ALL CAPS White (Max 30 letters) */}
+      <div className="absolute bottom-0 inset-x-0 p-3.5 sm:p-4 z-20 flex flex-col justify-end text-left pointer-events-none">
+        <h3 className="text-xs sm:text-[13px] font-sans font-medium tracking-tight uppercase text-white/95 line-clamp-1 leading-snug">
+          {displayTitle}
+        </h3>
+      </div>
+    </div>
+  );
+}

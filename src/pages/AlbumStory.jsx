@@ -4,6 +4,7 @@ import { ArrowLeft, X } from 'lucide-react';
 import { useGallery } from '../hooks/useGallery';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import SEO from '../components/common/SEO';
+import { soundFx } from '../utils/audioEffects';
 
 // Helper to strictly clamp word count
 function limitWords(str, maxWords) {
@@ -53,6 +54,7 @@ function ParallaxBackground({ src, alt }) {
 
   const y = useTransform(scrollYProgress, [0, 1], ["-20%", "20%"]);
 
+  if (!src) return null;
   return (
     <div
       ref={ref}
@@ -66,6 +68,74 @@ function ParallaxBackground({ src, alt }) {
       />
     </div>
   );
+}
+
+// Extract dynamic ambient palette from cover image
+function useImageColors(imageUrl) {
+  const [colors, setColors] = useState({
+    primary: 'rgba(45, 55, 65, 0.4)',
+    secondary: 'rgba(30, 40, 45, 0.35)',
+    accent: 'rgba(50, 60, 55, 0.3)'
+  });
+
+  useEffect(() => {
+    if (!imageUrl) return;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let url = imageUrl;
+    if (url.includes('firebasestorage.googleapis.com')) {
+      url = `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&w=120&q=60`;
+    }
+    img.src = url;
+
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 40;
+        canvas.height = 40;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, 40, 40);
+        const data = ctx.getImageData(0, 0, 40, 40).data;
+
+        let rTop = 0, gTop = 0, bTop = 0, countTop = 0;
+        let rMid = 0, gMid = 0, bMid = 0, countMid = 0;
+        let rBot = 0, gBot = 0, bBot = 0, countBot = 0;
+
+        for (let y = 0; y < 40; y++) {
+          for (let x = 0; x < 40; x++) {
+            const idx = (y * 40 + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+
+            if (y < 14) {
+              rTop += r; gTop += g; bTop += b; countTop++;
+            } else if (y < 28) {
+              rMid += r; gMid += g; bMid += b; countMid++;
+            } else {
+              rBot += r; gBot += g; bBot += b; countBot++;
+            }
+          }
+        }
+
+        const cTop = `rgb(${Math.round(rTop / countTop)}, ${Math.round(gTop / countTop)}, ${Math.round(bTop / countTop)})`;
+        const cMid = `rgb(${Math.round(rMid / countMid)}, ${Math.round(gMid / countMid)}, ${Math.round(bMid / countMid)})`;
+        const cBot = `rgb(${Math.round(rBot / countBot)}, ${Math.round(gBot / countBot)}, ${Math.round(bBot / countBot)})`;
+
+        setColors({
+          primary: cTop,
+          secondary: cMid,
+          accent: cBot
+        });
+      } catch (e) {
+        // Fallback gracefully
+      }
+    };
+  }, [imageUrl]);
+
+  return colors;
 }
 
 // Sticky Portrait Section for handling vertical images with delayed small captions
@@ -92,18 +162,22 @@ function StickyPortraitSection({ photo, index, setLightboxIndex, setLightboxOpen
         <div className="sticky top-0 h-screen flex items-center justify-center p-6 md:p-12 pointer-events-auto">
           <motion.div
             style={{ scale: imageScale, opacity: imageOpacity }}
-            className="w-full h-[82vh] relative rounded-none overflow-hidden cursor-zoom-in flex items-center justify-center shadow-2xl"
+            className="w-full h-[82vh] relative rounded-none overflow-hidden cursor-zoom-in flex items-center justify-center shadow-2xl bg-black"
             onClick={() => {
               setLightboxIndex(index + 1);
               setLightboxOpen(true);
             }}
           >
-            <img
-              src={photo.url}
-              alt={photo.name}
-              onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
-              className="w-full h-full object-contain"
-            />
+            {photo.url ? (
+              <img
+                src={photo.url}
+                alt={photo.name}
+                onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <div className="w-full h-full bg-black" />
+            )}
           </motion.div>
         </div>
       </div>
@@ -126,8 +200,8 @@ function StickyPortraitSection({ photo, index, setLightboxIndex, setLightboxOpen
   );
 }
 
-// Hero Section with focus on main cover image
-function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad }) {
+// Hero Section with focus on main cover image and cinematic entrance animation
+function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad, navigate }) {
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -140,50 +214,80 @@ function HeroSection({ album, setLightboxIndex, setLightboxOpen, handleImageLoad
   return (
     <div ref={ref} className="min-h-[100dvh] w-full relative flex flex-col justify-center items-center overflow-hidden pt-[calc(env(safe-area-inset-top)+5.5rem)] pb-20 md:pt-36 md:pb-16">
 
-      {/* Full Screen Cover Image */}
-      <div
+      {/* Full Screen Cover Image with cinematic settle */}
+      <motion.div
+        initial={{ scale: 1.08, opacity: 0.4 }}
+        animate={{ scale: 1.0, opacity: 1 }}
+        transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
         style={{ WebkitMaskImage: 'linear-gradient(to bottom, black 65%, transparent 100%)', maskImage: 'linear-gradient(to bottom, black 65%, transparent 100%)' }}
-        className="absolute inset-0 w-full h-full z-0 cursor-zoom-in"
+        className="absolute inset-0 w-full h-full z-0 cursor-zoom-in bg-black"
         onClick={() => {
           setLightboxIndex(0);
           setLightboxOpen(true);
         }}
       >
-        <img
-          src={album.image || album.photos[0]?.url}
-          alt={album.title}
-          onLoad={(e) => handleImageLoad(album.image || album.photos[0]?.url, e.target.naturalWidth, e.target.naturalHeight)}
-          className="w-full h-full object-cover grayscale-[0.15] hover:grayscale-0 transition-all duration-1000"
-        />
+        {(album.image || album.photos?.[0]?.url) ? (
+          <img
+            src={album.image || album.photos[0]?.url}
+            alt={album.title}
+            onLoad={(e) => handleImageLoad(album.image || album.photos[0]?.url, e.target.naturalWidth, e.target.naturalHeight)}
+            className="w-full h-full object-cover grayscale-[0.15] hover:grayscale-0 transition-all duration-1000"
+          />
+        ) : (
+          <div className="w-full h-full bg-black" />
+        )}
         <div className="absolute inset-0 bg-black/45"></div>
-      </div>
+      </motion.div>
 
-      {/* Minimal Header Content */}
+      {/* Minimal Header Content with synchronized cinematic stagger */}
       <motion.div
         style={{ y: textY, opacity }}
         className="relative z-10 w-full px-6 md:px-12 lg:px-24 flex flex-col items-center text-center pointer-events-none"
       >
-        <div className="mb-3 text-white/50 text-xs tracking-[0.3em] font-mono uppercase flex items-center gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15, duration: 0.6 }}
+          className="mb-3 text-white/50 text-xs tracking-[0.3em] font-mono uppercase flex items-center gap-3"
+        >
           <span>{album.number}</span>
           <div className="w-6 h-[1px] bg-white/20"></div>
           <span>{album.year}</span>
-        </div>
+        </motion.div>
 
-        <h1 className="text-4xl sm:text-6xl md:text-7xl lg:text-[100px] font-light text-white tracking-tight leading-none mb-4 drop-shadow-2xl">
+        <motion.h1
+          initial={{ opacity: 0, y: 30, filter: 'blur(8px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{ delay: 0.25, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          className="text-4xl sm:text-6xl md:text-7xl lg:text-[100px] font-light text-white tracking-tight leading-none mb-4 drop-shadow-2xl"
+        >
           {album.title}
-        </h1>
+        </motion.h1>
 
-        <p className="text-[11px] text-white/50 uppercase tracking-[0.25em] mb-6 font-medium">
+        <motion.p
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.35, duration: 0.6 }}
+          className="text-[11px] text-white/50 uppercase tracking-[0.25em] mb-6 font-medium"
+        >
           {album.genre}
-        </p>
+        </motion.p>
 
-        <p className="text-xs md:text-sm text-white/60 font-light max-w-xl leading-relaxed drop-shadow-md">
+        <motion.p
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.45, duration: 0.6 }}
+          className="text-xs md:text-sm text-white/60 font-light max-w-xl leading-relaxed drop-shadow-md"
+        >
           {limitWords(album.description, 30)}
-        </p>
+        </motion.p>
       </motion.div>
 
       {/* Scroll indicator */}
       <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.6, duration: 0.8 }}
         style={{ opacity }}
         className="absolute bottom-6 md:bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-10 pointer-events-none"
       >
@@ -281,25 +385,79 @@ export default function AlbumStory() {
     }
   };
 
+  // Broadcast fullscreen lightbox state to hide navigation and audio controls
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('lightbox-toggle', { detail: { open: lightboxOpen } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('lightbox-toggle', { detail: { open: false } }));
+    };
+  }, [lightboxOpen]);
+
+  // Keyboard navigation for lightbox
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!lightboxOpen) return;
+      if (e.key === 'Escape') setLightboxOpen(false);
+      if (e.key === 'ArrowRight') setLightboxIndex((prev) => (prev + 1) % allImages.length);
+      if (e.key === 'ArrowLeft') setLightboxIndex((prev) => (prev - 1 + allImages.length) % allImages.length);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxOpen, allImages.length]);
+
+  const coverUrl = album ? (album.coverImage || album.image || album.photos?.[0]?.url) : '';
+  const dynamicColors = useImageColors(coverUrl);
+
   return (
-    <div className="w-full min-h-screen bg-transparent text-white animate-[fadeIn_1s_ease-out] overflow-x-hidden relative">
-      <SEO 
-        title={`${album.title} - ${album.genre}`} 
-        description={album.description} 
-        image={album.image} 
-        path={`/portfolio/${album.id}`} 
+    <div className="relative w-full min-h-screen bg-transparent text-white selection:bg-white selection:text-black">
+      <SEO
+        title={`${album.title} | Omkar Jois Wildlife Photography`}
+        description={album.description || `Explore ${album.title} by wildlife photographer Omkar Jois.`}
+        image={album.coverImage || album.image}
+        path={`/portfolio/${album.id}`}
       />
 
-      {/* Ambient Soft Dynamic Background */}
-      <div className="fixed inset-0 w-full h-full pointer-events-none z-0 bg-transparent overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[140vw] h-[140vh]">
+      {/* 1. Fullscreen Ultra-Blurred Cover Photo Ambient Atmosphere */}
+      {coverUrl && (
+        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none opacity-[0.28] filter blur-[90px] scale-125 transform-gpu transition-opacity duration-1000">
           <img
-            src={album?.image || album?.photos?.[0]?.url}
-            alt="ambient base"
-            className="w-full h-full object-cover opacity-25 filter blur-[100px] saturate-[1.8] animate-[spin_120s_linear_infinite]"
+            src={coverUrl}
+            alt=""
+            className="w-full h-full object-cover"
           />
         </div>
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_10%,_#050505_95%)] opacity-95"></div>
+      )}
+
+      {/* 2. Dynamic Ambient Color Glow Auras matching cover tones */}
+      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden transition-all duration-1000">
+        <div
+          className="absolute -top-[10%] left-1/2 -translate-x-1/2 w-[120vw] h-[75vh] rounded-full filter blur-[140px] opacity-35 transition-colors duration-1000"
+          style={{ backgroundColor: dynamicColors.primary }}
+        />
+        <div
+          className="absolute top-[35%] -left-[15%] w-[65vw] h-[65vh] rounded-full filter blur-[160px] opacity-25 transition-colors duration-1000"
+          style={{ backgroundColor: dynamicColors.secondary }}
+        />
+        <div
+          className="absolute bottom-[5%] -right-[15%] w-[65vw] h-[65vh] rounded-full filter blur-[160px] opacity-25 transition-colors duration-1000"
+          style={{ backgroundColor: dynamicColors.accent }}
+        />
+      </div>
+
+      {/* 3. Studio Vignette Overlay for rich contrast & readability */}
+      <div className="fixed inset-0 pointer-events-none z-0 bg-gradient-to-b from-black/55 via-[#050505]/75 to-[#050505]/95" />
+      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_15%,_#050505_95%)] opacity-85 pointer-events-none z-0" />
+
+      {/* 4. Background Architectural Grid Pattern */}
+      <div className="fixed inset-0 pointer-events-none z-0 opacity-10">
+        <div
+          className="w-full h-full"
+          style={{
+            backgroundImage: `linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px)`,
+            backgroundSize: '4rem 4rem'
+          }}
+        />
       </div>
 
       {/* Hero Section */}
@@ -308,6 +466,7 @@ export default function AlbumStory() {
         setLightboxIndex={setLightboxIndex}
         setLightboxOpen={setLightboxOpen}
         handleImageLoad={handleImageLoad}
+        navigate={navigate}
       />
 
       {/* Main Image Story Flow */}
@@ -330,12 +489,16 @@ export default function AlbumStory() {
                       }}
                       className="group cursor-zoom-in relative rounded-none overflow-hidden shadow-2xl border border-white/10 bg-black/40 flex justify-center items-center max-w-full"
                     >
-                      <img
-                        src={photo.url}
-                        alt={title}
-                        onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
-                        className="max-h-[80vh] md:max-h-[84vh] w-auto max-w-full object-contain rounded-none transition-transform duration-1000 ease-out group-hover:scale-[1.015]"
-                      />
+                      {photo.url ? (
+                        <img
+                          src={photo.url}
+                          alt={title}
+                          onLoad={(e) => handleImageLoad(photo.url, e.target.naturalWidth, e.target.naturalHeight)}
+                          className="max-h-[80vh] md:max-h-[84vh] w-auto max-w-full object-contain rounded-none transition-transform duration-1000 ease-out group-hover:scale-[1.015]"
+                        />
+                      ) : (
+                        <div className="w-full h-[60vh] bg-black" />
+                      )}
 
                       {/* Text & Description Overlay ON the Image (Fades in softly AFTER image is viewed) */}
                       <TextRevealDelayed className="absolute inset-x-0 bottom-0 pt-20 pb-6 px-6 md:px-10 bg-gradient-to-t from-black/90 via-black/50 to-transparent pointer-events-none flex flex-col justify-end items-start text-left rounded-none">
@@ -390,39 +553,60 @@ export default function AlbumStory() {
         </div>
       </div>
 
-      {/* Lightbox Modal */}
+      {/* Fullscreen Lightbox Modal (Clean View - No Top Menu or Volume Button) */}
+      {/* Fullscreen Lightbox Modal (Centered Image with Guaranteed Non-Overlapping Header) */}
       {lightboxOpen && allImages.length > 0 && (
         <div
-          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col justify-between p-6 animate-[fadeIn_0.2s_ease-out] select-none"
-          onClick={() => setLightboxOpen(false)}
+          className="fixed inset-0 z-[100] bg-black/98 backdrop-blur-2xl flex flex-col justify-between select-none cursor-pointer animate-[fadeIn_0.2s_ease-out]"
+          onClick={() => {
+            soundFx.playClick();
+            setLightboxOpen(false);
+          }}
         >
-          {/* Header */}
-          <div className="w-full relative flex justify-center items-center text-white/40 py-1">
-            <span className="text-[11px] uppercase tracking-[0.2em] font-light text-white/60 text-center truncate max-w-[70vw]">
+          {/* Top Bar with Centered Title & Close Button */}
+          <div className="w-full h-16 sm:h-20 px-6 sm:px-10 flex items-center justify-between relative z-20 flex-shrink-0">
+            {/* Left balance spacer */}
+            <div className="w-8 h-8 sm:w-9 sm:h-9 opacity-0 pointer-events-none" />
+
+            {/* Centered Subtle Photo Title */}
+            <span className="text-xs sm:text-sm font-light tracking-wide text-white/45 lowercase font-sans text-center truncate max-w-[60vw] pointer-events-auto">
               {limitWords(allImages[lightboxIndex]?.name, 5)}
             </span>
+
+            {/* Minimalist Close Button (White bg, black X) */}
             <button
-              onClick={() => setLightboxOpen(false)}
-              className="absolute right-0 p-2 text-white/70 hover:text-white transition-colors cursor-pointer flex-shrink-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                soundFx.playClick();
+                setLightboxOpen(false);
+              }}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white text-black flex items-center justify-center transition-all shadow-xl cursor-pointer hover:scale-110 border-none group pointer-events-auto"
               aria-label="Close photo view"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 sm:w-4.5 sm:h-4.5 stroke-[2.5]" />
             </button>
           </div>
 
-          {/* Image Area */}
-          <div className="flex-1 flex items-center justify-center relative w-full my-4">
+          {/* Image Container - Strictly bounded between header and footer spacers */}
+          <div className="flex-1 w-full min-h-0 flex items-center justify-center p-2 sm:p-4 md:p-6 pointer-events-none">
             <div
-              className="max-h-[85vh] max-w-[90vw] md:max-h-[85vh] md:max-w-[85vw] flex items-center justify-center overflow-hidden"
+              className="w-full h-full flex items-center justify-center overflow-hidden pointer-events-auto"
               onClick={(e) => e.stopPropagation()}
             >
-              <img
-                src={allImages[lightboxIndex]?.url}
-                alt={allImages[lightboxIndex]?.name}
-                className="max-h-[85vh] max-w-[90vw] md:max-h-[85vh] md:max-w-[85vw] object-contain select-none rounded-none"
-              />
+              {allImages[lightboxIndex]?.url ? (
+                <img
+                  src={allImages[lightboxIndex]?.url}
+                  alt={allImages[lightboxIndex]?.name}
+                  className="max-h-full max-w-full object-contain select-none rounded-none shadow-2xl"
+                />
+              ) : (
+                <div className="w-full h-full bg-black" />
+              )}
             </div>
           </div>
+
+          {/* Bottom spacer with exact same height as Top Bar to guarantee perfect vertical center */}
+          <div className="w-full h-16 sm:h-20 pointer-events-none flex-shrink-0" />
         </div>
       )}
     </div>
