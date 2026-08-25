@@ -464,7 +464,7 @@ export default function Dashboard() {
   const totalPhotosCount = albums.reduce((acc, curr) => acc + (curr.photos?.length || 0), 0);
 
   return (
-    <div className="w-full min-h-screen bg-[#070707] text-white pt-32 pb-24 px-6 md:px-12 lg:px-24 animate-[fadeIn_0.5s_ease-out] overflow-y-auto">
+    <div className="w-full h-[100dvh] bg-[#070707] text-white pt-32 pb-24 px-6 md:px-12 lg:px-24 animate-[fadeIn_0.5s_ease-out] overflow-y-auto">
       
       {/* HEADER SECTION */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-white/10 pb-8 mb-8">

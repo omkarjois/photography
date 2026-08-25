@@ -115,7 +115,7 @@ function createTitleCanvasTexture(album) {
   ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
   ctx.shadowBlur = 14;
 
-  let title = album.title || '';
+  let title = (album.title || '').toLowerCase();
   if (title.length > 28) {
     title = title.substring(0, 26) + '...';
   }
@@ -595,7 +595,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
                 </div>
               )}
 
-              <h3 className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight truncate max-w-[200px] sm:max-w-[300px]">
+              <h3 className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight lowercase truncate max-w-[200px] sm:max-w-[300px]">
                 {activeAlbum.title}
               </h3>
             </div>

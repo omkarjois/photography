@@ -93,6 +93,7 @@ export default function Navbar() {
   };
   const pageIndicator = getPageIndicator();
   const isFilmsPage = location.pathname === '/films' || location.pathname === '/videos';
+  const isAlbumStoryPage = location.pathname.startsWith('/portfolio/');
 
   // Hide Navbar completely on Splash Screen and Lightbox Modal
   if (isSplashActive || isLightboxOpen) return null;
@@ -107,10 +108,12 @@ export default function Navbar() {
             soundFx.playClick();
             navigateWithTransition('/');
           }}
-          className={`pointer-events-auto px-5 h-9 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 cursor-pointer border-none group shadow-lg ${
-            isFilmsPage 
-              ? 'bg-white text-black hover:bg-white/90 shadow-black/10' 
-              : 'bg-black text-white hover:bg-black/90'
+          className={`pointer-events-auto h-9 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-105 cursor-pointer border-none group ${
+            isAlbumStoryPage
+              ? 'bg-transparent text-white drop-shadow-md pl-0 pr-5'
+              : isFilmsPage 
+                ? 'bg-white text-black hover:bg-white/90 shadow-lg shadow-black/10 px-5' 
+                : 'bg-black text-white hover:bg-black/90 shadow-lg px-5'
           }`}
         >
           <img src="/logo.png" alt="Logo" className={`w-4.5 h-4.5 object-contain opacity-100 transition-transform group-hover:scale-105 ${isFilmsPage ? '' : 'brightness-125'}`} />
@@ -178,11 +181,12 @@ export default function Navbar() {
               animate={{ x: 0, opacity: 1, scale: 1 }}
               exit={{ x: '100%', opacity: 0, scale: 1 }}
               transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className={`relative z-10 w-[calc(100vw-1rem)] sm:w-[420px] md:w-[460px] h-[calc(100dvh-1.25rem)] sm:h-[calc(100dvh-2.5rem)] max-h-[100dvh] my-auto m-2 sm:mr-6 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] flex flex-col justify-between p-6 sm:p-9 md:p-11 pb-[max(1.5rem,calc(env(safe-area-inset-bottom)+1rem))] pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] overflow-y-auto select-none ${
+              className={`relative z-10 w-[calc(100vw-2rem)] sm:w-[420px] md:w-[460px] h-[calc(100dvh-2rem)] sm:h-[calc(100dvh-2.5rem)] max-h-[100dvh] my-auto m-6 sm:mr-8 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] flex flex-col justify-between p-6 sm:p-9 md:p-11 pb-[max(1.5rem,calc(env(safe-area-inset-bottom)+1rem))] pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] overflow-y-auto select-none ${
                 isFilmsPage 
                   ? 'bg-black text-white border border-white/20' 
                   : 'bg-white text-black border border-white/60'
               }`}
+
             >
               {/* Top Header: "close" + Circle (X) Button */}
               <div className="w-full flex items-center justify-end">
@@ -222,7 +226,7 @@ export default function Navbar() {
                         onClick={() => handleNavigate(item.path)}
                         className="group flex items-center text-left cursor-pointer border-none bg-transparent py-1 w-full"
                       >
-                        <span className={`text-2xl sm:text-3xl md:text-4xl font-medium tracking-tight lowercase leading-[1.12] transition-all duration-300 group-hover:translate-x-2 ${
+                        <span className={`text-4xl sm:text-3xl md:text-4xl font-medium tracking-tight lowercase leading-[1.12] transition-all duration-300 group-hover:translate-x-2 ${
                           isActive 
                             ? (isFilmsPage ? 'text-white' : 'text-black') 
                             : (isFilmsPage ? 'text-white/70 group-hover:text-white' : 'text-black/80 group-hover:text-black')
