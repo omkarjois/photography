@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Volume2, VolumeX } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
 
 export default function BackgroundMusic() {
@@ -155,11 +155,38 @@ export default function BackgroundMusic() {
         aria-label={isPlaying && !isMuted ? "Mute Background Audio" : "Play Background Audio"}
         title={isPlaying && !isMuted ? "Mute Audio" : "Play Audio"}
       >
-        {isPlaying && !isMuted ? (
-          <Volume2 className={`w-5 h-5 stroke-[2.2] ${isFilmsPage ? 'text-white' : 'text-black'}`} />
-        ) : (
-          <VolumeX className={`w-5 h-5 stroke-[2.2] ${isFilmsPage ? 'text-white' : 'text-black'}`} />
-        )}
+        <div className="flex items-center justify-center gap-[3px] h-[16px]">
+          {[
+            { id: 1, h: '10px' },
+            { id: 2, h: '16px' },
+            { id: 3, h: '12px' },
+            { id: 4, h: '16px' },
+            { id: 5, h: '10px' }
+          ].map((bar, i) => (
+            <motion.div
+              key={bar.id}
+              className={`w-[2.5px] rounded-full ${
+                isFilmsPage ? 'bg-white' : 'bg-black'
+              }`}
+              initial={{ height: '4px' }}
+              animate={
+                isPlaying && !isMuted
+                  ? { height: ['4px', bar.h, '6px', bar.h, '4px'] }
+                  : { height: '4px' }
+              }
+              transition={
+                isPlaying && !isMuted
+                  ? {
+                      duration: 1.2,
+                      repeat: Infinity,
+                      delay: i * 0.15,
+                      ease: 'easeInOut',
+                    }
+                  : { duration: 0.3 }
+              }
+            />
+          ))}
+        </div>
       </button>
     </div>
   );
