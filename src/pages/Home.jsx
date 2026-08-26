@@ -6,6 +6,8 @@ import SplashScreen from '../components/layout/SplashScreen';
 import SEO from '../components/common/SEO';
 import SpiralShowcase from '../components/gallery/SpiralShowcase';
 
+import { soundFx } from '../utils/audioEffects';
+
 // Module-level cache to track splash screen completion during the session
 let hasSeenSplashSession = false;
 
@@ -25,9 +27,13 @@ export default function Home() {
     setShowSplash(false);
   };
 
-  const handleViewAlbum = (id) => {
-    const cleanId = id ? id.split('-dup-')[0] : id;
-    navigate(`/portfolio/${cleanId}`);
+  const handleViewAlbum = (albumOrId) => {
+    soundFx.playReverseFlyThrough();
+    const rawId = typeof albumOrId === 'object' ? albumOrId?.id : albumOrId;
+    const cleanId = rawId ? String(rawId).split('-dup-')[0] : '';
+    if (cleanId) {
+      navigate(`/portfolio/${cleanId}`);
+    }
   };
 
   const albumSource = (albums && albums.length > 0) ? albums : [];

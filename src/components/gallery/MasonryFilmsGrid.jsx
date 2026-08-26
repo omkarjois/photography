@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { soundFx } from '../../utils/audioEffects';
+import WordRotate from '../ui/word-rotate';
 
 const InstagramIcon = ({ className = "w-4 h-4" }) => (
   <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -11,7 +12,7 @@ const InstagramIcon = ({ className = "w-4 h-4" }) => (
 
 const YoutubeIcon = ({ className = "w-4 h-4" }) => (
   <svg viewBox="0 0 24 24" className={className} fill="currentColor">
-    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
   </svg>
 );
 
@@ -154,7 +155,7 @@ export default function MasonryFilmsGrid({ videos, onSelectVideo, isPaused = fal
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-full h-full h-[100dvh] bg-[#fbfbfb] px-0 pt-0 pb-0 select-none overflow-hidden touch-none"
+      className="fixed inset-0 w-full h-full h-[100dvh] bg-black px-0 pt-0 pb-0 select-none overflow-hidden touch-none"
     >
       {/* 2-Column on Mobile/Tablet, 4-Column on Desktop with Alternating Speeds */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 md:gap-7 lg:gap-9 w-full h-full">
@@ -282,9 +283,10 @@ function InfiniteColumnTrack({ colIdx, items, onSelectVideo, isPaused, velocityR
 }
 
 /**
- * Minimalist Full-Bleed Film Card in Inverted Light Theme
+ * Minimalist Full-Bleed Film Card in Inverted Light Theme with 3D Flip Title
  */
 function FilmCard({ video, onSelect }) {
+  const [isHovered, setIsHovered] = useState(false);
   const isInstagram = !!video.instagramUrl && (!video.youtubeUrl || video.youtubeUrl.trim() === '');
   const thumbUrl = video.image || video.thumbnail || video.thumbnailUrl || video.coverImage || '';
 
@@ -293,21 +295,37 @@ function FilmCard({ video, onSelect }) {
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      data-cursor="pointer"
       onClick={() => {
         soundFx.playClick();
         onSelect();
       }}
-      onMouseEnter={() => {
-        soundFx.playHover();
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          soundFx.playClick();
+          onSelect();
+        }
       }}
-      className="group relative w-full overflow-hidden bg-[#fbfbfb] cursor-pointer shrink-0"
+      onMouseEnter={() => {
+        setIsHovered(true);
+        soundFx.playHover();
+        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: true } }));
+      }}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
+      }}
+      className="group relative w-full overflow-hidden bg-black cursor-pointer shrink-0 rounded-xl sm:rounded-2xl transition-all duration-300 pointer-events-auto"
     >
       {/* Natural Aspect Ratio Image (No crop, no distortion) */}
       {thumbUrl ? (
         <img
           src={thumbUrl}
           alt={displayTitle || 'Film preview'}
-          className="w-full h-auto block object-contain transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+          className="w-full h-auto block object-contain transition-transform duration-700 ease-out group-hover:scale-[1.07]"
           loading="lazy"
         />
       ) : (
@@ -321,12 +339,36 @@ function FilmCard({ video, onSelect }) {
         {isInstagram ? <InstagramIcon className="w-4 h-4 text-white" /> : <YoutubeIcon className="w-4 h-4 text-white" />}
       </div>
 
-      {/* BOTTOM: Video Title in ALL CAPS White (Max 30 letters) */}
+      {/* BOTTOM: Video Title in ALL CAPS White with Word Rotate on hover */}
       <div className="absolute bottom-0 inset-x-0 p-3.5 sm:p-4 z-20 flex flex-col justify-end text-left pointer-events-none">
-        <h3 className="text-xs sm:text-[13px] font-sans font-medium tracking-tight uppercase text-white/95 line-clamp-1 leading-snug">
-          {displayTitle}
-        </h3>
+        <WordRotate
+          as="h3"
+          words={[
+            displayTitle,
+            <span key="hover-title" className="inline-flex items-center gap-1.5 leading-none">
+              <svg
+                className="w-3.5 h-3.5 inline-block shrink-0 -translate-y-[0.5px]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="7" y1="17" x2="17" y2="7" />
+                <polyline points="7 7 17 7 17 17" />
+              </svg>
+              <span>{displayTitle}</span>
+            </span>
+          ]}
+          isTriggered={isHovered}
+          wrapperClassName="w-full"
+          className="text-xs sm:text-[13px] font-sans font-medium tracking-tight uppercase text-white/95 leading-snug line-clamp-1"
+        />
       </div>
     </div>
   );
+
 }
+
+

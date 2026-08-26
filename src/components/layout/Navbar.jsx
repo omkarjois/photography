@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { soundFx } from '../../utils/audioEffects';
-import { usePageTransition } from '../../context/PageTransitionContext';
+import WordRotate from '../ui/word-rotate';
 
 // Clean inline SVGs for social action buttons
 const InstagramIcon = () => (
@@ -35,11 +35,16 @@ export default function Navbar() {
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isLogoHovered, setIsLogoHovered] = useState(false);
+  const [isMenuBtnHovered, setIsMenuBtnHovered] = useState(false);
   const [isSplashActive, setIsSplashActive] = useState(() => {
     if (typeof window === 'undefined') return false;
     if (window.location.pathname !== '/') return false;
     return sessionStorage.getItem('has_entered_wildlens') !== 'true';
   });
+
+  const [isPageTransitionActive, setIsPageTransitionActive] = useState(false);
+
 
   useEffect(() => {
     if (location.pathname !== '/') {
@@ -54,13 +59,18 @@ export default function Navbar() {
     const handleSplashToggle = (e) => {
       setIsSplashActive(!!e.detail?.active);
     };
+    const handleTransitionToggle = (e) => {
+      setIsPageTransitionActive(!!e.detail?.active);
+    };
 
     window.addEventListener('lightbox-toggle', handleLightboxToggle);
     window.addEventListener('splash-toggle', handleSplashToggle);
+    window.addEventListener('page-transition-toggle', handleTransitionToggle);
 
     return () => {
       window.removeEventListener('lightbox-toggle', handleLightboxToggle);
       window.removeEventListener('splash-toggle', handleSplashToggle);
+      window.removeEventListener('page-transition-toggle', handleTransitionToggle);
     };
   }, []);
 
@@ -78,67 +88,133 @@ export default function Navbar() {
     { label: 'about', path: '/about' },
   ];
 
-  const { navigateWithTransition } = usePageTransition();
-
   const handleNavigate = (path) => {
     soundFx.playClick();
+    const isCurrent = location.pathname === path ||
+      (path === '/' && (location.pathname === '/portfolio' || location.pathname === '/')) ||
+      ((path === '/films' || path === '/videos') && (location.pathname === '/films' || location.pathname === '/videos')) ||
+      ((path === '/about' || path === '/contact') && (location.pathname === '/about' || location.pathname === '/contact'));
+
+    if (isCurrent) {
+      setIsMenuOpen(false);
+      return;
+    }
+
+    // Play forward swoosh immediately on the click as reverse fly-through begins
+    soundFx.playReverseFlyThrough();
     setIsMenuOpen(false);
-    navigateWithTransition(path);
+    setIsPageTransitionActive(true);
+    window.dispatchEvent(new CustomEvent('page-transition-toggle', { detail: { active: true } }));
+    navigate(path);
   };
 
   const getPageIndicator = () => {
-    if (location.pathname === '/films' || location.pathname === '/videos') return 'films';
-    if (location.pathname === '/about' || location.pathname === '/contact') return 'about';
-    return null;
+    const p = location.pathname;
+    if (p === '/' || p === '/portfolio') return 'portfolio •';
+    if (p.startsWith('/portfolio/')) return 'story •';
+    if (p === '/films' || p === '/videos') return 'films •';
+    if (p === '/about' || p === '/contact') return 'contact •';
+    return 'menu •';
   };
   const pageIndicator = getPageIndicator();
-  const isFilmsPage = location.pathname === '/films' || location.pathname === '/videos';
-  const isAlbumStoryPage = location.pathname.startsWith('/portfolio/');
-
-  // Hide Navbar completely on Splash Screen and Lightbox Modal
-  if (isSplashActive || isLightboxOpen) return null;
+  const isFilmsPage = false; // location.pathname === '/films' || location.pathname === '/videos';
+  const isVisible = !isSplashActive && !isLightboxOpen && !isPageTransitionActive;
 
   return (
     <>
-      {/* Persistent Top Navigation Bar */}
-      <nav className="fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center pointer-events-none select-none">
+      {/* Persistent Top Navigation Bar with Smooth Cinematic Fade In / Out */}
+      <motion.nav
+        data-cursor="navbar"
+        initial={{ opacity: 0, y: -8 }}
+        animate={{
+          opacity: isVisible ? 1 : 0,
+          y: isVisible ? 0 : -8,
+        }}
+        transition={{
+          duration: isVisible ? 0.85 : 0.3,
+          ease: [0.16, 1, 0.3, 1],
+        }}
+        style={{
+          pointerEvents: isVisible ? 'auto' : 'none',
+          visibility: isVisible ? 'visible' : 'hidden',
+        }}
+        className={`fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center select-none ${
+          isVisible ? 'pointer-events-none' : 'pointer-events-none invisible'
+        }`}
+      >
+
         {/* Top Left Logo / Photographer Mark Pill */}
         <button
           onClick={() => {
+            if (!isVisible) return;
             soundFx.playClick();
-            navigateWithTransition('/');
+            if (location.pathname === '/' || location.pathname === '/portfolio') {
+              setIsMenuOpen(false);
+              return;
+            }
+            soundFx.playReverseFlyThrough();
+            setIsMenuOpen(false);
+            setIsPageTransitionActive(true);
+            window.dispatchEvent(new CustomEvent('page-transition-toggle', { detail: { active: true } }));
+            navigate('/');
           }}
-          className={`pointer-events-auto h-10 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-110 cursor-pointer border-none group ${isAlbumStoryPage
-              ? 'bg-transparent text-white drop-shadow-md pl-0 pr-5'
-              : isFilmsPage
-                ? 'bg-white text-black hover:bg-white/90 shadow-lg shadow-black/10 px-5'
-                : 'bg-black text-white hover:bg-black/90 shadow-lg px-5'
-            }`}
+          onMouseEnter={() => {
+            if (!isVisible) return;
+            setIsLogoHovered(true);
+            soundFx.playHover();
+          }}
+          onMouseLeave={() => {
+            setIsLogoHovered(false);
+          }}
+          style={{ pointerEvents: isVisible ? 'auto' : 'none' }}
+          className={`h-10 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-110 cursor-pointer border-none group bg-transparent text-white drop-shadow-md pl-0 pr-5 ${
+            isVisible ? 'pointer-events-auto' : 'pointer-events-none invisible'
+          }`}
         >
-          <img src="/logo.png" alt="Logo" className={`w-5 h-5 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
-          <span className={`text-sm md:text-md font-semibold tracking-tight transition-colors lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95 group-hover:text-white'}`}>
-            omkar jois
-          </span>
+          <img src="/logo.png" alt="Logo" className={`w-10 h-10 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
+          <WordRotate
+            as="span"
+            words={['omkar jois']}
+            isTriggered={isLogoHovered}
+            className={`text-sm md:text-md font-semibold tracking-tight transition-colors lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95 group-hover:text-white'}`}
+          />
         </button>
 
         {/* Top Right "menu •" Pill Button */}
         <button
           onClick={() => {
+            if (!isVisible) return;
             soundFx.playClick();
             setIsMenuOpen(true);
           }}
-          className={`pointer-events-auto px-5 h-10 rounded-full flex items-center gap-1.5 transition-all duration-300 hover:scale-110 cursor-pointer border-none group shadow-lg ${isFilmsPage
-              ? 'bg-black text-white hover:bg-black/90'
-              : 'bg-white text-black hover:bg-white/90'
+          onMouseEnter={() => {
+            if (!isVisible) return;
+            setIsMenuBtnHovered(true);
+            soundFx.playHover();
+          }}
+          onMouseLeave={() => {
+            setIsMenuBtnHovered(false);
+          }}
+          style={{ pointerEvents: isVisible ? 'auto' : 'none' }}
+          className={`px-5 h-10 rounded-full flex items-center gap-1.5 transition-all duration-300 hover:scale-110 cursor-pointer border-none group shadow-lg ${
+            isVisible ? 'pointer-events-auto' : 'pointer-events-none invisible'
+          } ${isFilmsPage
+            ? 'bg-black text-white hover:bg-black/90'
+            : 'bg-white text-black hover:bg-white/90'
             }`}
           aria-label="Open Navigation Menu"
         >
-          <span className={`text-sm md:text-md font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-white' : 'text-black'}`}>
-            menu
-          </span>
+          <WordRotate
+            as="span"
+            words={['menu']}
+            isTriggered={isMenuBtnHovered}
+            className={`text-sm md:text-md font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-white' : 'text-black'}`}
+          />
           <span className={`w-1.5 h-1.5 rounded-full block group-hover:scale-140 group-hover:translate-x-1 transition-transform ${isFilmsPage ? 'bg-white' : 'bg-black'}`} />
         </button>
-      </nav>
+      </motion.nav>
+
+
 
       {/* Slide-Out White Menu Sheet Modal */}
       <AnimatePresence>
@@ -159,13 +235,14 @@ export default function Navbar() {
 
             {/* Dynamic Viewport (100dvh) Safe-Area Aware Menu Container */}
             <motion.div
+              data-cursor="navbar"
               initial={{ x: '100%', opacity: 0.8, scale: 0.96 }}
               animate={{ x: 0, opacity: 1, scale: 1 }}
               exit={{ x: '100%', opacity: 0, scale: 1 }}
               transition={{ type: 'spring', damping: 28, stiffness: 280 }}
               className={`relative z-10 w-[calc(100vw-2rem)] sm:w-[420px] md:w-[460px] h-[calc(100dvh-2rem)] sm:h-[calc(100dvh-2.5rem)] max-h-[100dvh] my-auto m-6 sm:mr-8 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_30px_90px_rgba(0,0,0,0.6)] flex flex-col justify-between p-6 sm:p-9 md:p-11 pb-[max(1.5rem,calc(env(safe-area-inset-bottom)+1rem))] pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] overflow-y-auto select-none ${isFilmsPage
-                  ? 'bg-black text-white border border-white/20'
-                  : 'bg-white text-black border border-white/60'
+                ? 'bg-black text-white border border-white/20'
+                : 'bg-white text-black border border-white/60'
                 }`}
 
             >
@@ -206,12 +283,11 @@ export default function Navbar() {
                         onMouseEnter={() => soundFx.playHover()}
                         className="group flex items-center text-left cursor-pointer border-none bg-transparent py-1 w-full relative"
                       >
-                        <span className={`absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 w-3 h-3 rounded-full opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100 ${
-                          isFilmsPage ? 'bg-white' : 'bg-black'
-                        }`} />
+                        <span className={`absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 w-3 h-3 rounded-full opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100 ${isFilmsPage ? 'bg-white' : 'bg-black'
+                          }`} />
                         <span className={`text-4xl sm:text-3xl md:text-4xl font-medium tracking-tight lowercase leading-[1.12] transition-all duration-300 group-hover:translate-x-6 ${isActive
-                            ? (isFilmsPage ? 'text-white' : 'text-black')
-                            : (isFilmsPage ? 'text-white/70 group-hover:text-white' : 'text-black/80 group-hover:text-black')
+                          ? (isFilmsPage ? 'text-white' : 'text-black')
+                          : (isFilmsPage ? 'text-white/70 group-hover:text-white' : 'text-black/80 group-hover:text-black')
                           }`}>
                           {item.label}
                         </span>

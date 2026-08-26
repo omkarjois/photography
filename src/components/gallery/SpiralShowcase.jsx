@@ -1,8 +1,11 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
+import RenderController from '../common/RenderController';
 import * as THREE from 'three';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
+import { TextAnimate } from '../magicui/text-animate';
 
 // Helper to ensure Firebase Storage and external URLs have CORS headers for WebGL
 function getCORSFriendlyUrl(url) {
@@ -17,10 +20,10 @@ function getCORSFriendlyUrl(url) {
   return url;
 }
 
-// Global Texture Cache for instant synchronous texture lookups
-export const globalTextureCache = new Map();
+// Internal Texture Cache for instant synchronous texture lookups
+const globalTextureCache = new Map();
 
-export async function preloadSpiralTexture(rawUrl) {
+async function preloadSpiralTexture(rawUrl) {
   if (!rawUrl) return null;
   if (globalTextureCache.has(rawUrl)) return globalTextureCache.get(rawUrl);
 
@@ -81,52 +84,24 @@ function useSafeTexture(rawUrl) {
   return texture;
 }
 
-// Helper to generate a high-DPI canvas texture with album title overlay
-function createTitleCanvasTexture(album) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 655;
-  const ctx = canvas.getContext('2d');
-
+// Helper to draw clean album title onto canvas texture without any background gradient
+function drawCardTitleCanvas(ctx, canvas, title) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Soft atmospheric bottom gradient scrim for legible typography
-  const grad = ctx.createLinearGradient(0, canvas.height * 0.35, 0, canvas.height);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  grad.addColorStop(0.5, 'rgba(0, 0, 0, 0.45)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0.88)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Clean lowercase title
+  const cleanTitle = (title || '').toLowerCase().trim();
+  const displayTitle = cleanTitle.length > 28 ? cleanTitle.substring(0, 26) + '...' : cleanTitle;
 
-  // Genre / Year metadata tag
-  const subtext = `${album.genre || 'Wildlife'} • ${album.year || '2025'}`.toUpperCase();
-  ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-  ctx.letterSpacing = '3px';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 8;
-  ctx.fillText(subtext, 64, canvas.height - 105);
-
-  // Main Album Title
-  ctx.font = '700 48px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.save();
+  ctx.font = '600 44px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.letterSpacing = '0px';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-  ctx.shadowBlur = 14;
+  ctx.textBaseline = 'bottom';
 
-  let title = (album.title || '').toLowerCase();
-  if (title.length > 28) {
-    title = title.substring(0, 26) + '...';
-  }
-  ctx.fillText(title, 64, canvas.height - 52);
+  const startX = 54;
+  const textY = canvas.height - 44;
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
+  ctx.fillText(displayTitle, startX, textY);
+  ctx.restore();
 }
 
 // 3D Smoothly Curved Plane Mesh (WebGL subdivided vertex curvature with infinite looping)
@@ -142,19 +117,40 @@ function CurvedPlaneMesh({
 }) {
   const meshRef = useRef(null);
   const materialRef = useRef(null);
-  const customShaderRef = useRef(null);
+  const titleMaterialRef = useRef(null);
+  const shadersRef = useRef([]);
   const [hovered, setHovered] = useState(false);
   const { size } = useThree();
 
   const imageUrl = album.image || album.coverImage || album.photos?.[0]?.url;
   const texture = useSafeTexture(imageUrl);
-  const titleTexture = useMemo(() => createTitleCanvasTexture(album), [album.title, album.genre, album.year]);
+
+  // Static canvas texture for album title (appears on hover)
+  const titleTexture = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 655;
+    const ctx = canvas.getContext('2d');
+
+    drawCardTitleCanvas(ctx, canvas, album.title);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }, [album.title]);
 
   useEffect(() => {
     return () => {
       if (titleTexture) titleTexture.dispose();
     };
   }, [titleTexture]);
+
+
+
 
   // Responsive scale factor (scaled to 0.9x)
   const isMobile = size.width < 640;
@@ -249,32 +245,30 @@ function CurvedPlaneMesh({
     const targetBlur = hovered ? 0.0 : Math.pow(rawDepth, 1.2) * 1.0;
     const targetFade = hovered ? 1.0 : 1.0 - Math.pow(rawDepth, 1.1) * 0.70;
 
-    // Front cards fade in title on hover
-    const isFront = z > radius * 0.25;
-    const targetTitleOpacity = (hovered && isFront) ? 1.0 : 0.0;
+    // Title appears directly on hover
+    if (titleMaterialRef.current) {
+      titleMaterialRef.current.visible = hovered;
+      titleMaterialRef.current.opacity = hovered ? 1.0 : 0.0;
+    }
 
-    if (customShaderRef.current && customShaderRef.current.uniforms) {
-      if (customShaderRef.current.uniforms.uDepthBlur) {
-        customShaderRef.current.uniforms.uDepthBlur.value = THREE.MathUtils.lerp(
-          customShaderRef.current.uniforms.uDepthBlur.value,
-          targetBlur,
-          Math.min(1, delta * 10)
-        );
-      }
-      if (customShaderRef.current.uniforms.uDepthFade) {
-        customShaderRef.current.uniforms.uDepthFade.value = THREE.MathUtils.lerp(
-          customShaderRef.current.uniforms.uDepthFade.value,
-          targetFade,
-          Math.min(1, delta * 10)
-        );
-      }
-      if (customShaderRef.current.uniforms.uTitleOpacity) {
-        customShaderRef.current.uniforms.uTitleOpacity.value = THREE.MathUtils.lerp(
-          customShaderRef.current.uniforms.uTitleOpacity.value,
-          targetTitleOpacity,
-          Math.min(1, delta * 12)
-        );
-      }
+
+    if (shadersRef.current.length > 0) {
+      shadersRef.current.forEach((shader) => {
+        if (shader.uniforms?.uDepthBlur) {
+          shader.uniforms.uDepthBlur.value = THREE.MathUtils.lerp(
+            shader.uniforms.uDepthBlur.value,
+            targetBlur,
+            Math.min(1, delta * 10)
+          );
+        }
+        if (shader.uniforms?.uDepthFade) {
+          shader.uniforms.uDepthFade.value = THREE.MathUtils.lerp(
+            shader.uniforms.uDepthFade.value,
+            targetFade,
+            Math.min(1, delta * 10)
+          );
+        }
+      });
     }
   });
 
@@ -282,22 +276,18 @@ function CurvedPlaneMesh({
     if (materialRef.current) {
       materialRef.current.needsUpdate = true;
     }
-  }, [texture, titleTexture]);
+  }, [texture]);
 
   const onBeforeCompile = useMemo(() => {
     return (shader) => {
-      shader.uniforms.uTitleMap = { value: titleTexture || new THREE.Texture() };
-      shader.uniforms.uTitleOpacity = { value: 0 };
       shader.uniforms.uDepthBlur = { value: 0 };
       shader.uniforms.uDepthFade = { value: 1 };
-      customShaderRef.current = shader;
+      shadersRef.current.push(shader);
 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         `
         #include <common>
-        uniform sampler2D uTitleMap;
-        uniform float uTitleOpacity;
         uniform float uDepthBlur;
         uniform float uDepthFade;
         `
@@ -326,14 +316,7 @@ function CurvedPlaneMesh({
         }
         diffuseColor *= sampledDiffuseColor;
 
-        // Overlay title on hover for front-facing cards only
-        if (uTitleOpacity > 0.001) {
-          vec4 titleTex = texture2D(uTitleMap, vMapUv);
-          diffuseColor.rgb = mix(diffuseColor.rgb, titleTex.rgb, titleTex.a * uTitleOpacity);
-        }
-
         diffuseColor.rgb *= mix(0.40, 1.0, uDepthFade);
-        diffuseColor.a = 1.0;
         #endif
         `
       );
@@ -350,7 +333,7 @@ function CurvedPlaneMesh({
         `
       );
     };
-  }, [titleTexture]);
+  }, []);
 
   return (
     <mesh
@@ -361,16 +344,17 @@ function CurvedPlaneMesh({
         setHovered(true);
         setHoveredAlbum(album);
         soundFx.playHover();
-        document.body.style.cursor = 'pointer';
+        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: true } }));
       }}
       onPointerOut={() => {
         setHovered(false);
         setHoveredAlbum(null);
-        document.body.style.cursor = 'auto';
+        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
       }}
       onClick={(e) => {
         e.stopPropagation();
-        onSelectAlbum(album);
+        soundFx.playClick();
+        onSelectAlbum(album.id || album);
       }}
     >
       <meshBasicMaterial
@@ -383,9 +367,26 @@ function CurvedPlaneMesh({
         transparent={true}
         onBeforeCompile={onBeforeCompile}
       />
+
+      {/* 3D Title Overlay Mesh locked to card curvature and boundaries */}
+      <mesh geometry={geometry} position={[0, 0, 0.005]} raycast={() => null}>
+        <meshBasicMaterial
+          ref={titleMaterialRef}
+          map={titleTexture}
+          transparent={true}
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+          onBeforeCompile={onBeforeCompile}
+        />
+      </mesh>
+
     </mesh>
   );
 }
+
+
 
 // 3D Infinite Spiral Staircase Cluster with ambient autoplay & scroll physics
 function SpiralCluster({ albums, scrollPosRef, onSelectAlbum, setHoveredAlbum, setCurrentIndex }) {
@@ -539,7 +540,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   const activeAlbum = hoveredAlbum || (coverItems[currentIndex % (coverItems.length || 1)] || coverItems[0]);
 
   const handleSelectAlbum = (album) => {
-    onSelectAlbum(album.id);
+    onSelectAlbum(typeof album === 'object' ? (album?.id || album) : album);
   };
 
   return (
@@ -558,7 +559,9 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
           camera={{ position: [0, 0, 7.8], fov: 44 }}
           gl={{ antialias: true, alpha: true }}
         >
+          <RenderController />
           <ambientLight intensity={1.5} />
+          <directionalLight position={[10, 10, 10]} intensity={2.0} />
           <SpiralCluster
             albums={albums}
             scrollPosRef={scrollPosRef}
@@ -574,6 +577,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
         {activeAlbum && (
           <motion.div
             key={activeAlbum.id}
+            data-cursor="navbar"
             initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
@@ -581,6 +585,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
             className="absolute bottom-10 md:bottom-12 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
           >
             <div
+              data-cursor="navbar"
               onMouseEnter={() => soundFx.playHover()}
               onClick={() => handleSelectAlbum(activeAlbum)}
               className="border border-black/10 bg-white/95 backdrop-blur-xl pl-2 sm:pl-2.5 pr-6 sm:pr-7 py-2 rounded-full flex items-center gap-3.5 shadow-[0_25px_60px_rgba(0,0,0,0.85)] cursor-pointer hover:bg-white hover:scale-[1.02] transition-all group"
@@ -595,9 +600,16 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
                 </div>
               )}
 
-              <h3 className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight lowercase truncate max-w-[200px] sm:max-w-[300px]">
+              <TextAnimate
+                key={activeAlbum.id}
+                animation="blurIn"
+                by="character"
+                as="h3"
+                duration={0.35}
+                className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight lowercase truncate max-w-[200px] sm:max-w-[300px]"
+              >
                 {activeAlbum.title}
-              </h3>
+              </TextAnimate>
             </div>
           </motion.div>
         )}

@@ -15,8 +15,9 @@ export default function BackgroundMusic() {
     return sessionStorage.getItem('has_entered_wildlens') !== 'true';
   });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isPageTransitionActive, setIsPageTransitionActive] = useState(false);
 
-  const isFilmsPage = location.pathname === '/films' || location.pathname === '/videos';
+  const isFilmsPage = false; // location.pathname === '/films' || location.pathname === '/videos';
 
   useEffect(() => {
     const handleLightboxToggle = (e) => {
@@ -28,15 +29,20 @@ export default function BackgroundMusic() {
     const handleMenuToggle = (e) => {
       setIsMenuOpen(!!e.detail?.open);
     };
+    const handleTransitionToggle = (e) => {
+      setIsPageTransitionActive(!!e.detail?.active);
+    };
 
     window.addEventListener('lightbox-toggle', handleLightboxToggle);
     window.addEventListener('splash-toggle', handleSplashToggle);
     window.addEventListener('menu-toggle', handleMenuToggle);
+    window.addEventListener('page-transition-toggle', handleTransitionToggle);
 
     return () => {
       window.removeEventListener('lightbox-toggle', handleLightboxToggle);
       window.removeEventListener('splash-toggle', handleSplashToggle);
       window.removeEventListener('menu-toggle', handleMenuToggle);
+      window.removeEventListener('page-transition-toggle', handleTransitionToggle);
     };
   }, []);
 
@@ -143,14 +149,15 @@ export default function BackgroundMusic() {
   if (isSplashActive || isLightboxOpen || isMenuOpen) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 md:bottom-8 md:right-8 z-50 pointer-events-auto">
+    <div data-cursor="navbar" className="fixed bottom-6 right-6 md:bottom-8 md:right-8 z-50 pointer-events-auto">
       {/* Minimalist Audio Control Circle with Inverted Theme on Films */}
       <button
+        data-cursor="navbar"
         onClick={toggleAudio}
         className={`w-11 h-11 md:w-12 md:h-12 rounded-full flex items-center justify-center transition-all duration-300 hover:scale-105 cursor-pointer border-none select-none ${
           isFilmsPage
-            ? 'bg-black text-white hover:bg-black/90 shadow-[0_10px_30px_rgba(0,0,0,0.15)]'
-            : 'bg-white text-black hover:bg-white/90 shadow-[0_10px_30px_rgba(0,0,0,0.85)]'
+            ? 'bg-black text-white hover:bg-black/90'
+            : 'bg-white text-black hover:bg-white/90'
         }`}
         aria-label={isPlaying && !isMuted ? "Mute Background Audio" : "Play Background Audio"}
         title={isPlaying && !isMuted ? "Mute Audio" : "Play Audio"}

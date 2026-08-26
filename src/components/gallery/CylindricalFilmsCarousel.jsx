@@ -1,5 +1,6 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import RenderController from '../common/RenderController';
 import * as THREE from 'three';
 import { motion } from 'framer-motion';
 import { RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
@@ -475,6 +476,7 @@ export default function CylindricalFilmsCarousel({ data = [], onSelect, classNam
         }}
         className="w-full h-full"
       >
+        <RenderController />
         <CylinderRingScene
           items={items}
           rotationYRef={rotationYRef}

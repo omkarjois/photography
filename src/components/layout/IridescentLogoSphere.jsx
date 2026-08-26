@@ -1,5 +1,6 @@
 import React, { useRef, useMemo } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
+import RenderController from '../common/RenderController';
 import * as THREE from 'three';
 
 // 3D Iridescent Logo Sphere Shader / Material Mesh
@@ -95,6 +96,7 @@ export default function IridescentLogoSphere({ stage = 3, className = "w-44 h-44
         camera={{ position: [0, 0, 4.8], fov: 45 }}
         gl={{ antialias: true, alpha: true }}
       >
+        <RenderController />
         <SphereMesh stage={stage} />
       </Canvas>
     </div>
