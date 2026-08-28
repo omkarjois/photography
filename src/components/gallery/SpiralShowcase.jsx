@@ -2,6 +2,7 @@ import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import RenderController from '../common/RenderController';
+import TreeModel from './TreeModel';
 import * as THREE from 'three';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
@@ -104,6 +105,198 @@ function drawCardTitleCanvas(ctx, canvas, title) {
   ctx.restore();
 }
 
+// Generate mathematically watertight 3D curved slab geometry (Front face, 3D side edge rim, and back face with smooth rounded corners)
+function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scaleFactor) {
+  const halfW = w / 2;
+  const halfH = h / 2;
+  const r = 0.08 * scaleFactor;
+
+  // 1. Build continuous 2D perimeter contour of the rounded rectangle
+  const stepsStraight = 10;
+  const stepsCorner = 8;
+  const contour = [];
+
+  // Top-Right corner (from angle 0 to pi/2)
+  for (let k = 0; k <= stepsCorner; k++) {
+    const angle = (k / stepsCorner) * (Math.PI / 2);
+    contour.push({
+      x: halfW - r + r * Math.cos(angle),
+      y: halfH - r + r * Math.sin(angle),
+    });
+  }
+
+  // Top Edge (from Top-Right to Top-Left)
+  for (let k = 1; k <= stepsStraight; k++) {
+    const t = k / (stepsStraight + 1);
+    contour.push({
+      x: (halfW - r) * (1 - t) + (-halfW + r) * t,
+      y: halfH,
+    });
+  }
+
+  // Top-Left corner (from pi/2 to pi)
+  for (let k = 0; k <= stepsCorner; k++) {
+    const angle = Math.PI / 2 + (k / stepsCorner) * (Math.PI / 2);
+    contour.push({
+      x: -halfW + r + r * Math.cos(angle),
+      y: halfH - r + r * Math.sin(angle),
+    });
+  }
+
+  // Left Edge (from Top-Left to Bottom-Left)
+  for (let k = 1; k <= stepsStraight; k++) {
+    const t = k / (stepsStraight + 1);
+    contour.push({
+      x: -halfW,
+      y: (halfH - r) * (1 - t) + (-halfH + r) * t,
+    });
+  }
+
+  // Bottom-Left corner (from pi to 3pi/2)
+  for (let k = 0; k <= stepsCorner; k++) {
+    const angle = Math.PI + (k / stepsCorner) * (Math.PI / 2);
+    contour.push({
+      x: -halfW + r + r * Math.cos(angle),
+      y: -halfH + r + r * Math.sin(angle),
+    });
+  }
+
+  // Bottom Edge (from Bottom-Left to Bottom-Right)
+  for (let k = 1; k <= stepsStraight; k++) {
+    const t = k / (stepsStraight + 1);
+    contour.push({
+      x: (-halfW + r) * (1 - t) + (halfW - r) * t,
+      y: -halfH,
+    });
+  }
+
+  // Bottom-Right corner (from 3pi/2 to 2pi)
+  for (let k = 0; k <= stepsCorner; k++) {
+    const angle = (3 * Math.PI) / 2 + (k / stepsCorner) * (Math.PI / 2);
+    contour.push({
+      x: halfW - r + r * Math.cos(angle),
+      y: -halfH + r + r * Math.sin(angle),
+    });
+  }
+
+  // Right Edge (from Bottom-Right to Top-Right)
+  for (let k = 1; k <= stepsStraight; k++) {
+    const t = k / (stepsStraight + 1);
+    contour.push({
+      x: halfW,
+      y: (-halfH + r) * (1 - t) + (halfH - r) * t,
+    });
+  }
+
+  const N = contour.length;
+
+  function getZ(x) {
+    return -Math.pow(Math.abs(x) / halfW, 1.8) * (0.15 * scaleFactor);
+  }
+
+  // 2. Concentric Ring Triangulation (M rings from center to outer contour)
+  const M = 14;
+  const frontPositions = [];
+  const frontUvs = [];
+  const frontIndices = [];
+
+  const backPositions = [];
+  const backUvs = [];
+  const backIndices = [];
+
+  // Ring 0: Center vertex
+  frontPositions.push(0, 0, 0);
+  frontUvs.push(0.5, 0.5);
+
+  backPositions.push(0, 0, -thickness);
+  backUvs.push(0.5, 0.5);
+
+  // Rings 1 to M
+  for (let m = 1; m <= M; m++) {
+    const s = m / M;
+    for (let k = 0; k < N; k++) {
+      const x = s * contour[k].x;
+      const y = s * contour[k].y;
+      const zCurved = getZ(x);
+      const u = (x + halfW) / w;
+      const v = (y + halfH) / h;
+
+      frontPositions.push(x, y, zCurved);
+      frontUvs.push(u, v);
+
+      backPositions.push(x, y, zCurved - thickness);
+      backUvs.push(1.0 - u, v);
+    }
+  }
+
+  // Triangles for Ring 0 -> Ring 1 (Center fan)
+  for (let k = 0; k < N; k++) {
+    const v1 = 1 + k;
+    const v2 = 1 + ((k + 1) % N);
+    frontIndices.push(0, v1, v2);
+    backIndices.push(0, v2, v1);
+  }
+
+  // Triangles for Ring m -> Ring m + 1
+  for (let m = 1; m < M; m++) {
+    const ringCurr = 1 + (m - 1) * N;
+    const ringNext = 1 + m * N;
+    for (let k = 0; k < N; k++) {
+      const kNext = (k + 1) % N;
+      const a = ringCurr + k;
+      const b = ringCurr + kNext;
+      const c = ringNext + kNext;
+      const d = ringNext + k;
+
+      frontIndices.push(a, d, c, a, c, b);
+      backIndices.push(a, c, d, a, b, c);
+    }
+  }
+
+  const frontGeo = new THREE.BufferGeometry();
+  frontGeo.setAttribute('position', new THREE.Float32BufferAttribute(frontPositions, 3));
+  frontGeo.setAttribute('uv', new THREE.Float32BufferAttribute(frontUvs, 2));
+  frontGeo.setIndex(frontIndices);
+  frontGeo.computeVertexNormals();
+
+  const backGeo = new THREE.BufferGeometry();
+  backGeo.setAttribute('position', new THREE.Float32BufferAttribute(backPositions, 3));
+  backGeo.setAttribute('uv', new THREE.Float32BufferAttribute(backUvs, 2));
+  backGeo.setIndex(backIndices);
+  backGeo.computeVertexNormals();
+
+  // 3. Watertight 3D Rim: Connects Ring M of Front to Ring M of Back
+  const rimPositions = [];
+  const rimUvs = [];
+
+  for (let k = 0; k < N; k++) {
+    const kNext = (k + 1) % N;
+    const p0 = contour[k];
+    const p1 = contour[kNext];
+
+    const z0 = getZ(p0.x);
+    const z1 = getZ(p1.x);
+
+    const u0 = (p0.x + halfW) / w;
+    const v0 = (p0.y + halfH) / h;
+    const u1 = (p1.x + halfW) / w;
+    const v1 = (p1.y + halfH) / h;
+
+    rimPositions.push(p0.x, p0.y, z0, p1.x, p1.y, z1, p1.x, p1.y, z1 - thickness);
+    rimPositions.push(p0.x, p0.y, z0, p1.x, p1.y, z1 - thickness, p0.x, p0.y, z0 - thickness);
+
+    rimUvs.push(u0, v0, u1, v1, u1, v1);
+    rimUvs.push(u0, v0, u1, v1, u0, v0);
+  }
+
+  const rimGeo = new THREE.BufferGeometry();
+  rimGeo.setAttribute('position', new THREE.Float32BufferAttribute(rimPositions, 3));
+  rimGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rimUvs, 2));
+  rimGeo.computeVertexNormals();
+
+  return { frontGeo, backGeo, rimGeo };
+}
+
 // 3D Smoothly Curved Plane Mesh (WebGL subdivided vertex curvature with infinite looping)
 function CurvedPlaneMesh({
   album,
@@ -149,37 +342,26 @@ function CurvedPlaneMesh({
     };
   }, [titleTexture]);
 
-
-
-
-  // Responsive scale factor (scaled to 0.9x)
+  // Responsive scale factor (balanced card size)
   const isMobile = size.width < 640;
   const isTablet = size.width >= 640 && size.width < 1024;
-  const scaleFactor = (isMobile ? Math.min(0.68, Math.max(0.55, size.width / 540)) : isTablet ? 0.85 : 1.0) * 0.9;
+  const scaleFactor = (isMobile ? Math.min(0.68, Math.max(0.55, size.width / 540)) : isTablet ? 0.84 : 1.0) * 0.88;
 
-  // Subdivided continuous plane geometry with physical organic curvature scaled for viewport
-  const geometry = useMemo(() => {
-    const w = 2.5 * scaleFactor;
-    const h = 1.6 * scaleFactor;
-    const geo = new THREE.PlaneGeometry(w, h, 32, 32);
-    const pos = geo.attributes.position;
-    // Apply smooth parabolic cylindrical curvature along X-axis
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = -Math.pow(Math.abs(x) / (w / 2), 1.8) * (0.15 * scaleFactor);
-      pos.setZ(i, z);
-    }
-    geo.computeVertexNormals();
-    return geo;
+  // Subdivided 3D curved slab geometries with real physical thickness
+  const geometries = useMemo(() => {
+    const w = 2.45 * scaleFactor;
+    const h = 1.56 * scaleFactor;
+    return createCurvedCardGeometries(w, h, scaleFactor, 0.068 * scaleFactor);
   }, [scaleFactor]);
 
-  const turns = total <= 5 ? 1.14 : total <= 8 ? 1.46 : 1.80;
+  // Increase turns to expand horizontal angular spacing between adjacent cards
+  const turns = 5.2;
   const radius = (isMobile ? 1.95 : isTablet ? 2.50 : 2.92) * (isMobile && size.width < 380 ? 0.9 : 1);
-  const spacing = (isMobile ? 0.40 : isTablet ? 0.46 : 0.50) * (total <= 5 ? 1.05 : 1.0);
+  const spacing = isMobile ? 0.38 : isTablet ? 0.44 : 0.48;
   const count = total > 0 ? total : 1;
   const anglePerItem = (turns * Math.PI * 2) / count;
 
-  // Frame loop: Continuous Infinite Looping Helical Position Calculation + Depth Physics
+  // Frame loop: Continuous Helical Position Calculation + Depth Physics
   useFrame((state, delta) => {
     if (!meshRef.current) return;
 
@@ -219,14 +401,13 @@ function CurvedPlaneMesh({
 
     const currentScroll = scrollPosRef.current || 0;
 
-    // Mathematical continuous modulo wrapping across the helix
-    const rel = (((index - currentScroll) % count) + count) % count;
-    const norm = rel - count / 2;
-    const angle = norm * anglePerItem;
+    // Linear continuous helical mapping along 3 loops
+    const rel = index - currentScroll;
+    const angle = rel * anglePerItem;
 
     const x = Math.sin(angle) * radius;
     const z = Math.cos(angle) * radius;
-    const y = -norm * spacing;
+    const y = -rel * spacing;
 
     meshRef.current.position.set(x, y, z);
     meshRef.current.rotation.set(0, angle, 0);
@@ -242,8 +423,12 @@ function CurvedPlaneMesh({
     const minZ = -radius;
     const rawDepth = THREE.MathUtils.clamp((maxZ - z) / (maxZ - minZ), 0, 1);
 
+    // Smoothly fade out cards that are far above/below the active viewpoint
+    const verticalDist = Math.abs(y);
+    const verticalFade = Math.max(0, 1 - Math.pow(Math.min(verticalDist / 4.8, 1), 2.0));
+
     const targetBlur = hovered ? 0.0 : Math.pow(rawDepth, 1.2) * 1.0;
-    const targetFade = hovered ? 1.0 : 1.0 - Math.pow(rawDepth, 1.1) * 0.70;
+    const targetFade = hovered ? 1.0 : (1.0 - Math.pow(rawDepth, 1.1) * 0.70) * verticalFade;
 
     // Title appears directly on hover
     if (titleMaterialRef.current) {
@@ -320,25 +505,12 @@ function CurvedPlaneMesh({
         #endif
         `
       );
-
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `
-        #include <dithering_fragment>
-        #ifdef USE_MAP
-        vec2 uvNorm = abs(vMapUv - vec2(0.5)) * 2.0;
-        vec2 cornerDist = max(uvNorm - vec2(0.93, 0.89), vec2(0.0)) / vec2(0.07, 0.11);
-        if (length(cornerDist) > 1.0) discard;
-        #endif
-        `
-      );
     };
   }, []);
 
   return (
-    <mesh
+    <group
       ref={meshRef}
-      geometry={geometry}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
@@ -357,43 +529,75 @@ function CurvedPlaneMesh({
         onSelectAlbum(album.id || album);
       }}
     >
-      <meshBasicMaterial
-        key={texture ? `tex-${texture.id}` : 'placeholder'}
-        ref={materialRef}
-        map={texture || null}
-        color={texture ? '#ffffff' : '#000000'}
-        side={THREE.DoubleSide}
-        toneMapped={false}
-        transparent={true}
-        onBeforeCompile={onBeforeCompile}
-      />
+      {/* 1. Front Face (Curved Photo Plane) */}
+      <mesh geometry={geometries.frontGeo}>
+        <meshBasicMaterial
+          key={texture ? `tex-f-${texture.id}` : 'placeholder-f'}
+          ref={materialRef}
+          map={texture || null}
+          color={texture ? '#ffffff' : '#000000'}
+          opacity={1.0}
+          transparent={false}
+          side={THREE.FrontSide}
+          toneMapped={false}
+          onBeforeCompile={onBeforeCompile}
+        />
+      </mesh>
 
-      {/* 3D Title Overlay Mesh locked to card curvature and boundaries */}
-      <mesh geometry={geometry} position={[0, 0, 0.005]} raycast={() => null}>
+      {/* 2. 3D Beveled Edge Rim (Wrapped Photo Border) */}
+      <mesh geometry={geometries.rimGeo}>
+        <meshBasicMaterial
+          key={texture ? `tex-r-${texture.id}` : 'placeholder-r'}
+          map={texture || null}
+          color={texture ? '#ffffff' : '#000000'}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+          transparent={false}
+          opacity={1.0}
+          onBeforeCompile={onBeforeCompile}
+        />
+      </mesh>
+
+      {/* 3. Back Face (Wrapped Photo Backing) */}
+      <mesh geometry={geometries.backGeo}>
+        <meshBasicMaterial
+          key={texture ? `tex-b-${texture.id}` : 'placeholder-b'}
+          map={texture || null}
+          color={texture ? '#ffffff' : '#000000'}
+          side={THREE.FrontSide}
+          toneMapped={false}
+          transparent={false}
+          opacity={1.0}
+          onBeforeCompile={onBeforeCompile}
+        />
+      </mesh>
+
+      {/* 4. 3D Title Overlay Mesh locked to card curvature */}
+      <mesh geometry={geometries.frontGeo} position={[0, 0, 0.005]} raycast={() => null}>
         <meshBasicMaterial
           ref={titleMaterialRef}
           map={titleTexture}
           transparent={true}
           opacity={0}
           depthWrite={false}
-          side={THREE.DoubleSide}
+          side={THREE.FrontSide}
           toneMapped={false}
           onBeforeCompile={onBeforeCompile}
         />
       </mesh>
-
-    </mesh>
+    </group>
   );
 }
 
 
 
-// 3D Infinite Spiral Staircase Cluster with ambient autoplay & scroll physics
+// 3D Spiral Staircase Cluster across 3 loops
 function SpiralCluster({ albums, scrollPosRef, onSelectAlbum, setHoveredAlbum, setCurrentIndex }) {
   const coverItems = useMemo(() => {
     const source = (albums && albums.length > 0) ? albums : [];
-    return source.map((album) => ({
+    const validAlbums = source.map((album) => ({
       id: album.id,
+      originalId: album.id,
       title: album.title,
       genre: album.genre,
       year: album.year,
@@ -401,6 +605,23 @@ function SpiralCluster({ albums, scrollPosRef, onSelectAlbum, setHoveredAlbum, s
       description: album.description,
       image: album.image || album.coverImage || album.photos?.[0]?.url
     })).filter(item => item.image);
+
+    if (validAlbums.length === 0) return [];
+
+    // Construct 3 distinct helical loops of the album dataset
+    const items = [];
+    for (let loop = 0; loop < 3; loop++) {
+      validAlbums.forEach((album, idx) => {
+        items.push({
+          ...album,
+          id: `${album.id}-loop-${loop}`,
+          originalId: album.id,
+          loopIndex: loop,
+          itemIndex: loop * validAlbums.length + idx,
+        });
+      });
+    }
+    return items;
   }, [albums]);
 
   const total = coverItems.length;
@@ -408,20 +629,8 @@ function SpiralCluster({ albums, scrollPosRef, onSelectAlbum, setHoveredAlbum, s
   useFrame(() => {
     if (total === 0) return;
     const currentScroll = scrollPosRef.current || 0;
-
-    let minDiff = Infinity;
-    let closestIdx = 0;
-
-    for (let i = 0; i < total; i++) {
-      const rel = (((i - currentScroll) % total) + total) % total;
-      const diff = Math.abs(rel - total / 2);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closestIdx = i;
-      }
-    }
-
-    setCurrentIndex(closestIdx);
+    const clampedIdx = THREE.MathUtils.clamp(Math.round(currentScroll), 0, total - 1);
+    setCurrentIndex(clampedIdx);
   });
 
   return (
@@ -446,14 +655,49 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   const [hoveredAlbum, setHoveredAlbum] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Infinite scroll continuous accumulator & velocity
+  // 3-loop dataset construction for active album display and total bounds
+  const coverItems = useMemo(() => {
+    const source = (albums && albums.length > 0) ? albums : [];
+    const validAlbums = source.map((album) => ({
+      id: album.id,
+      originalId: album.id,
+      title: album.title,
+      genre: album.genre,
+      year: album.year,
+      number: album.number,
+      description: album.description,
+      image: album.image || album.coverImage || album.photos?.[0]?.url
+    })).filter(item => item.image);
+
+    if (validAlbums.length === 0) return [];
+
+    const items = [];
+    for (let loop = 0; loop < 3; loop++) {
+      validAlbums.forEach((album, idx) => {
+        items.push({
+          ...album,
+          id: `${album.id}-loop-${loop}`,
+          originalId: album.id,
+          loopIndex: loop,
+          itemIndex: loop * validAlbums.length + idx,
+        });
+      });
+    }
+    return items;
+  }, [albums]);
+
+  const total = coverItems.length;
+  const totalRef = useRef(total);
+  totalRef.current = total;
+
+  // Continuous scroll accumulator & velocity capped to the 3 loops
   const scrollPosRef = useRef(0);
   const velocityRef = useRef(0);
   const isDragging = useRef(false);
   const prevPointer = useRef({ x: 0, y: 0 });
   const lastInteractionTime = useRef(Date.now());
 
-  // Frame loop on RAF for continuous ambient descent + momentum physics
+  // Frame loop on RAF for continuous momentum physics & boundary capping
   useEffect(() => {
     let animId;
     let lastTime = performance.now();
@@ -462,13 +706,35 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
       const delta = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Calm, slow ambient cinematic rotation
-      if (!isDragging.current) {
-        const ambientSpeed = 0.022;
-        scrollPosRef.current += ambientSpeed * delta;
+      const maxScroll = Math.max(0, totalRef.current - 1);
 
-        velocityRef.current *= 0.88;
+      const isMobileDevice = typeof window !== 'undefined' && window.innerWidth < 768;
+      const friction = isMobileDevice ? 0.91 : 0.88;
+
+      if (!isDragging.current) {
+        // Continuous slow auto-scroll upward
+        const autoScrollSpeed = 0.08;
+        scrollPosRef.current += autoScrollSpeed * delta;
+
+        velocityRef.current *= friction;
         scrollPosRef.current += velocityRef.current;
+
+        // When reaching the end, wrap smoothly to the start so it continuously auto-scrolls
+        if (maxScroll > 0) {
+          if (scrollPosRef.current >= maxScroll) {
+            scrollPosRef.current = scrollPosRef.current % maxScroll;
+          } else if (scrollPosRef.current < 0) {
+            scrollPosRef.current = THREE.MathUtils.lerp(scrollPosRef.current, 0, 0.22);
+            velocityRef.current *= 0.3;
+          }
+        }
+      } else {
+        // Resistance when dragging past bounds
+        if (scrollPosRef.current < -0.8) {
+          scrollPosRef.current = -0.8;
+        } else if (scrollPosRef.current > maxScroll + 0.8) {
+          scrollPosRef.current = maxScroll + 0.8;
+        }
       }
 
       animId = requestAnimationFrame(loop);
@@ -480,7 +746,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
 
   const containerRef = useRef(null);
 
-  // Non-passive wheel listener to allow smooth preventDefault scrolling without browser warning
+  // Wheel listener with boundary resistance
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -488,9 +754,18 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     const onWheelListener = (e) => {
       e.preventDefault();
       lastInteractionTime.current = Date.now();
-      // Support both vertical (deltaY) and horizontal (deltaX) scrolling
       const effectiveDelta = (e.deltaY || 0) + (e.deltaX || 0);
-      velocityRef.current += effectiveDelta * 0.0004;
+      const maxScroll = Math.max(0, totalRef.current - 1);
+
+      // Add resistance if trying to scroll past boundaries
+      if (
+        (scrollPosRef.current <= 0 && effectiveDelta < 0) ||
+        (scrollPosRef.current >= maxScroll && effectiveDelta > 0)
+      ) {
+        velocityRef.current += effectiveDelta * 0.0001;
+      } else {
+        velocityRef.current += effectiveDelta * 0.00045;
+      }
     };
 
     el.addEventListener('wheel', onWheelListener, { passive: false });
@@ -510,11 +785,21 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     const dx = e.clientX - prevPointer.current.x;
     const dy = e.clientY - prevPointer.current.y;
 
-    // Both horizontal and vertical drag gestures drive the spiral rotation
     const combinedDelta = dy + dx;
+    const maxScroll = Math.max(0, totalRef.current - 1);
 
-    scrollPosRef.current -= combinedDelta * 0.0028;
-    velocityRef.current = -combinedDelta * 0.0018;
+    const isMobileDevice = typeof window !== 'undefined' && (window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches);
+
+    // Faster responsive swipe speed and higher flick momentum on mobile
+    const baseDragMultiplier = isMobileDevice ? 0.0058 : 0.0028;
+    const baseVelocityMultiplier = isMobileDevice ? 0.0036 : 0.0016;
+
+    // Apply drag resistance when pulled beyond boundaries
+    const isPastBounds = scrollPosRef.current < 0 || scrollPosRef.current > maxScroll;
+    const dragMultiplier = isPastBounds ? baseDragMultiplier * 0.4 : baseDragMultiplier;
+
+    scrollPosRef.current -= combinedDelta * dragMultiplier;
+    velocityRef.current = -combinedDelta * baseVelocityMultiplier;
 
     prevPointer.current = { x: e.clientX, y: e.clientY };
   };
@@ -523,24 +808,11 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     isDragging.current = false;
   };
 
-  // Active album to display at bottom
-  const coverItems = useMemo(() => {
-    const source = (albums && albums.length > 0) ? albums : [];
-    return source.map((album) => ({
-      id: album.id,
-      title: album.title,
-      genre: album.genre,
-      year: album.year,
-      number: album.number,
-      description: album.description,
-      image: album.image || album.coverImage || album.photos?.[0]?.url
-    })).filter(item => item.image);
-  }, [albums]);
-
   const activeAlbum = hoveredAlbum || (coverItems[currentIndex % (coverItems.length || 1)] || coverItems[0]);
 
   const handleSelectAlbum = (album) => {
-    onSelectAlbum(typeof album === 'object' ? (album?.id || album) : album);
+    const rawId = typeof album === 'object' ? (album?.originalId || album?.id) : album;
+    onSelectAlbum(rawId);
   };
 
   return (
@@ -560,8 +832,20 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
           gl={{ antialias: true, alpha: true }}
         >
           <RenderController />
-          <ambientLight intensity={1.5} />
-          <directionalLight position={[10, 10, 10]} intensity={2.0} />
+          {/* Reduced ambient lighting for cinematic depth and contrast */}
+          <ambientLight intensity={0.1} />
+
+          {/* Primary Key Light from Top Right (Warm Sunlight) */}
+          <directionalLight position={[14, 16, 10]} intensity={3.6} color="#ffe8d6" />
+
+          {/* Subtle Secondary Backfill */}
+          <directionalLight position={[-10, 4, -6]} intensity={0.15} color="#b8c6d8" />
+
+          {/* 3D Tree in the center of the helix, moves vertically in sync with scroll */}
+          <React.Suspense fallback={null}>
+            <TreeModel scrollPosRef={scrollPosRef} spacing={0.48} />
+          </React.Suspense>
+
           <SpiralCluster
             albums={albums}
             scrollPosRef={scrollPosRef}

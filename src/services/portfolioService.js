@@ -319,6 +319,7 @@ export const createVideoInFirestore = async (videoInput, currentVideos) => {
   const newVideoData = {
     id: finalId,
     title: videoInput.title,
+    videoUrl: videoInput.videoUrl || '',
     youtubeUrl: youtubeUrl,
     youtubeId: youtubeId,
     instagramUrl: videoInput.instagramUrl || '',
@@ -326,6 +327,9 @@ export const createVideoInFirestore = async (videoInput, currentVideos) => {
     genre: videoInput.genre || 'Film',
     year: videoInput.year || new Date().getFullYear().toString(),
     description: videoInput.description || '',
+    originalSize: videoInput.originalSize || 0,
+    compressedSize: videoInput.compressedSize || 0,
+    compressionRatio: videoInput.compressionRatio || 0,
     number: nextNum,
     createdAt: new Date().toISOString()
   };
@@ -349,6 +353,7 @@ export const updateVideoInFirestore = async (videoId, updatedFields, currentVide
   const mergedMeta = {
     id: videoId,
     title: updatedFields.title ?? original.title,
+    videoUrl: updatedFields.videoUrl !== undefined ? updatedFields.videoUrl : (original.videoUrl || ''),
     youtubeUrl: youtubeUrl,
     youtubeId: youtubeId,
     instagramUrl: updatedFields.instagramUrl !== undefined ? updatedFields.instagramUrl : (original.instagramUrl || ''),
@@ -356,6 +361,9 @@ export const updateVideoInFirestore = async (videoId, updatedFields, currentVide
     genre: updatedFields.genre ?? original.genre,
     year: updatedFields.year ?? original.year,
     description: updatedFields.description ?? original.description,
+    originalSize: updatedFields.originalSize !== undefined ? updatedFields.originalSize : (original.originalSize || 0),
+    compressedSize: updatedFields.compressedSize !== undefined ? updatedFields.compressedSize : (original.compressedSize || 0),
+    compressionRatio: updatedFields.compressionRatio !== undefined ? updatedFields.compressionRatio : (original.compressionRatio || 0),
     number: original.number
   };
 

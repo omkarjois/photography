@@ -29,8 +29,8 @@ export default function Home() {
 
   const handleViewAlbum = (albumOrId) => {
     soundFx.playReverseFlyThrough();
-    const rawId = typeof albumOrId === 'object' ? albumOrId?.id : albumOrId;
-    const cleanId = rawId ? String(rawId).split('-dup-')[0] : '';
+    const rawId = typeof albumOrId === 'object' ? (albumOrId?.originalId || albumOrId?.id) : albumOrId;
+    const cleanId = rawId ? String(rawId).split('-loop-')[0].split('-dup-')[0] : '';
     if (cleanId) {
       navigate(`/portfolio/${cleanId}`);
     }

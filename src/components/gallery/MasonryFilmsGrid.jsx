@@ -287,11 +287,30 @@ function InfiniteColumnTrack({ colIdx, items, onSelectVideo, isPaused, velocityR
  */
 function FilmCard({ video, onSelect }) {
   const [isHovered, setIsHovered] = useState(false);
+  const videoRef = useRef(null);
   const isInstagram = !!video.instagramUrl && (!video.youtubeUrl || video.youtubeUrl.trim() === '');
   const thumbUrl = video.image || video.thumbnail || video.thumbnailUrl || video.coverImage || '';
 
   const rawTitle = video.title || '';
   const displayTitle = rawTitle.length > 30 ? `${rawTitle.slice(0, 30)}...` : rawTitle;
+
+  // Handle video hover playback without any player UI
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !video.videoUrl) return;
+
+    if (isHovered) {
+      el.currentTime = 0;
+      const playPromise = el.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          // Autoplay was interrupted or prevented
+        });
+      }
+    } else {
+      el.pause();
+    }
+  }, [isHovered, video.videoUrl]);
 
   return (
     <div
@@ -320,23 +339,44 @@ function FilmCard({ video, onSelect }) {
       }}
       className="group relative w-full overflow-hidden bg-black cursor-pointer shrink-0 rounded-xl sm:rounded-2xl transition-all duration-300 pointer-events-auto"
     >
-      {/* Natural Aspect Ratio Image (No crop, no distortion) */}
+      {/* Base Image (Establishes natural aspect ratio & dimensions) */}
       {thumbUrl ? (
         <img
           src={thumbUrl}
           alt={displayTitle || 'Film preview'}
-          className="w-full h-auto block object-contain transition-transform duration-700 ease-out group-hover:scale-[1.07]"
+          className={`w-full h-auto block object-contain transition-all duration-500 ease-out ${
+            video.videoUrl && isHovered ? 'opacity-0 scale-[1.03]' : 'opacity-100 group-hover:scale-[1.05]'
+          }`}
           loading="lazy"
         />
       ) : (
-        <div className="w-full aspect-[16/9] bg-neutral-200 flex items-center justify-center text-black/30 font-mono text-xs">
+        <div className="w-full aspect-[16/9] bg-neutral-900 flex items-center justify-center text-white/30 font-mono text-xs">
           NO THUMBNAIL
         </div>
       )}
 
+      {/* Hover Video Layer (Direct playback, zero controls/UI, fills exact aspect ratio) */}
+      {video.videoUrl && (
+        <video
+          ref={videoRef}
+          src={video.videoUrl}
+          muted
+          playsInline
+          loop
+          preload="metadata"
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ease-out pointer-events-none ${
+            isHovered ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
+
       {/* TOP RIGHT: Clean White Platform Icon */}
       <div className="absolute top-4 right-4 z-20 pointer-events-none text-white">
-        {isInstagram ? <InstagramIcon className="w-4 h-4 text-white" /> : <YoutubeIcon className="w-4 h-4 text-white" />}
+        {isInstagram ? (
+          <InstagramIcon className="w-4 h-4 text-white" />
+        ) : (
+          <YoutubeIcon className="w-4 h-4 text-white" />
+        )}
       </div>
 
       {/* BOTTOM: Video Title in ALL CAPS White with Word Rotate on hover */}

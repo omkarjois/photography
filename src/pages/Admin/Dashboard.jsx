@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useGallery } from '../../hooks/useGallery';
 import { useNavigate } from 'react-router-dom';
 import { compressAndResizeImage } from '../../utils/imageCompressor';
-import { uploadImage } from '../../services/storage';
+import { uploadImage, uploadVideo } from '../../services/storage';
 import { extractYoutubeId, fetchContactMessagesFromFirestore, deleteContactMessageFromFirestore } from '../../services/portfolioService';
+import { formatBytes } from '../../utils/videoCompressor';
+import MediaLibrary from '../../components/admin/MediaLibrary';
 import { 
   Plus, 
   Trash2, 
@@ -21,7 +23,9 @@ import {
   Film,
   ExternalLink,
   Play,
-  Mail
+  Mail,
+  Folder,
+  Sparkles
 } from 'lucide-react';
 
 export default function Dashboard() {
@@ -90,6 +94,13 @@ export default function Dashboard() {
   const [isEditingVideo, setIsEditingVideo] = useState(false);
   const [editVideoId, setEditVideoId] = useState(null);
   const [vTitle, setVTitle] = useState('');
+  const [vVideoUrl, setVVideoUrl] = useState('');
+  const [vVideoUploading, setVVideoUploading] = useState(false);
+  const [vVideoProgress, setVVideoProgress] = useState(null); // { stage, percent, originalSize, compressedSize, compressionRatio }
+  const [vVideoUploadError, setVVideoUploadError] = useState('');
+  const [vOriginalSize, setVOriginalSize] = useState(0);
+  const [vCompressedSize, setVCompressedSize] = useState(0);
+  const [vCompressionRatio, setVCompressionRatio] = useState(0);
   const [vYoutubeUrl, setVYoutubeUrl] = useState('');
   const [vInstagramUrl, setVInstagramUrl] = useState('');
   const [vThumbnail, setVThumbnail] = useState('');
@@ -353,13 +364,47 @@ export default function Dashboard() {
     }
   };
 
+  // Handle Video File Upload with Client-Side Compression & Resumable Firebase Upload
+  const handleVideoFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setVVideoUploading(true);
+    setVVideoUploadError('');
+    setVVideoProgress({ stage: 'compressing', percent: 0, originalSize: file.size, compressedSize: 0, compressionRatio: 0 });
+
+    try {
+      const vidId = editVideoId || (vTitle.trim() ? vTitle.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-') : 'video-' + Date.now());
+      const result = await uploadVideo(file, `videos/${vidId}`, 'video_optimized', (prog) => {
+        setVVideoProgress(prog);
+      });
+
+      setVVideoUrl(result.downloadUrl);
+      setVOriginalSize(result.originalSize);
+      setVCompressedSize(result.compressedSize);
+      setVCompressionRatio(result.compressionRatio);
+    } catch (err) {
+      console.error('Video upload failed:', err);
+      setVVideoUploadError('Video compression & upload failed: ' + (err.message || err.toString()));
+    } finally {
+      setVVideoUploading(false);
+    }
+  };
+
   // Video Action Handlers
   const handleCreateNewVideo = () => {
     setVTitle('');
+    setVVideoUrl('');
+    setVOriginalSize(0);
+    setVCompressedSize(0);
+    setVCompressionRatio(0);
+    setVVideoProgress(null);
+    setVVideoUploadError('');
     setVYoutubeUrl('');
     setVInstagramUrl('');
     setVThumbnail('');
-    setVGenre('Wildlife Expedition');
+    setVThumbnailUploadError('');
+    setVGenre('Wildlife Cinema');
     setVYear(new Date().getFullYear().toString());
     setVDescription('');
     setEditVideoId(null);
@@ -369,9 +414,16 @@ export default function Dashboard() {
 
   const handleEditVideoClick = (video) => {
     setVTitle(video.title || '');
+    setVVideoUrl(video.videoUrl || '');
+    setVOriginalSize(video.originalSize || 0);
+    setVCompressedSize(video.compressedSize || 0);
+    setVCompressionRatio(video.compressionRatio || 0);
+    setVVideoProgress(null);
+    setVVideoUploadError('');
     setVYoutubeUrl(video.youtubeUrl || '');
     setVInstagramUrl(video.instagramUrl || video.instagramLink || '');
     setVThumbnail(video.thumbnail || video.thumbnailUrl || '');
+    setVThumbnailUploadError('');
     setVGenre(video.genre || '');
     setVYear(video.year || '');
     setVDescription(video.description || '');
@@ -386,8 +438,8 @@ export default function Dashboard() {
       setVFormError('Title is required.');
       return;
     }
-    if (!vYoutubeUrl.trim() && !vInstagramUrl.trim()) {
-      setVFormError('Please provide either a YouTube video link or an Instagram link.');
+    if (!vVideoUrl.trim() && !vYoutubeUrl.trim() && !vInstagramUrl.trim()) {
+      setVFormError('Please provide an uploaded video file, a YouTube link, or an Instagram link.');
       return;
     }
 
@@ -396,12 +448,16 @@ export default function Dashboard() {
     try {
       const videoData = {
         title: vTitle.trim(),
+        videoUrl: vVideoUrl.trim(),
         youtubeUrl: vYoutubeUrl.trim(),
         instagramUrl: vInstagramUrl.trim(),
         thumbnail: vThumbnail.trim(),
         genre: vGenre.trim() || 'Documentary',
         year: vYear.trim() || '2025',
-        description: vDescription.trim()
+        description: vDescription.trim(),
+        originalSize: vOriginalSize,
+        compressedSize: vCompressedSize,
+        compressionRatio: vCompressionRatio,
       };
 
       if (editVideoId) {
@@ -497,6 +553,12 @@ export default function Dashboard() {
           <FileImage className="w-4 h-4" /> Photo Stories ({albums.length})
         </button>
         <button
+          onClick={() => { setActiveTab('library'); setIsEditing(false); setIsEditingVideo(false); }}
+          className={`pb-4 text-xs uppercase tracking-[0.2em] font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${activeTab === 'library' ? 'border-white text-white' : 'border-transparent text-white/40 hover:text-white'}`}
+        >
+          <Folder className="w-4 h-4" /> Library
+        </button>
+        <button
           onClick={() => { setActiveTab('videos'); setIsEditing(false); setIsEditingVideo(false); }}
           className={`pb-4 text-xs uppercase tracking-[0.2em] font-semibold border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${activeTab === 'videos' ? 'border-white text-white' : 'border-transparent text-white/40 hover:text-white'}`}
         >
@@ -569,7 +631,9 @@ export default function Dashboard() {
       )}
 
       {/* DASHBOARD CONTENT SWITCH */}
-      {activeTab === 'inquiries' ? (
+      {activeTab === 'library' ? (
+        <MediaLibrary />
+      ) : activeTab === 'inquiries' ? (
         <div className="space-y-6">
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-light tracking-widest uppercase text-white/80">Received Inquiries ({messages.length})</h2>
@@ -641,7 +705,7 @@ export default function Dashboard() {
             <div className="bg-white/[0.01] border border-white/10 rounded-2xl overflow-hidden">
               {videos.length === 0 ? (
                 <div className="py-20 text-center text-sm text-white/30 font-light">
-                  No video links added yet. Click "Add Video Link" to start!
+                  No video items added yet. Click "Add Video" to upload or link your first film!
                 </div>
               ) : (
                 <div className="divide-y divide-white/15">
@@ -668,12 +732,30 @@ export default function Dashboard() {
                             )}
                           </div>
                           <div>
-                            <div className="flex items-center gap-2 mb-1.5">
+                            <div className="flex flex-wrap items-center gap-2 mb-1.5">
                               <span className="text-xl font-light text-white/40">{vid.number}</span>
                               <h3 className="text-lg font-medium tracking-tight text-white">{vid.title}</h3>
                               <span className="text-[10px] text-white/50 px-2 py-0.5 bg-white/5 border border-white/10 rounded font-semibold uppercase">{vid.genre || 'Film'}</span>
+                              
+                              {/* Source / Compression Badges */}
+                              {vid.videoUrl && (
+                                <span className="text-[9px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded font-mono flex items-center gap-1">
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  Firebase Video {vid.compressedSize ? `(${formatBytes(vid.compressedSize)})` : ''}
+                                </span>
+                              )}
+                              {vid.youtubeUrl && (
+                                <span className="text-[9px] text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded font-mono">
+                                  YouTube
+                                </span>
+                              )}
+                              {vid.instagramUrl && (
+                                <span className="text-[9px] text-pink-400 bg-pink-500/10 border border-pink-500/20 px-2 py-0.5 rounded font-mono">
+                                  Instagram
+                                </span>
+                              )}
                             </div>
-                            <p className="text-xs text-white/40 truncate max-w-md">{vid.youtubeUrl}</p>
+                            <p className="text-xs text-white/40 truncate max-w-md">{vid.videoUrl || vid.youtubeUrl || vid.instagramUrl || 'No media source URL'}</p>
                           </div>
                         </div>
 
@@ -723,7 +805,7 @@ export default function Dashboard() {
           <div className="max-w-4xl mx-auto bg-white/[0.02] border border-white/10 rounded-2xl p-6 md:p-10 shadow-2xl relative">
             <div className="flex justify-between items-center border-b border-white/10 pb-6 mb-8">
               <h2 className="text-xl md:text-2xl font-light tracking-wide">
-                {editVideoId ? `EDIT VIDEO: ${vTitle}` : 'ADD YOUTUBE VIDEO LINK'}
+                {editVideoId ? `EDIT FILM: ${vTitle}` : 'ADD / UPLOAD NEW FILM'}
               </h2>
               <button
                 onClick={() => setIsEditingVideo(false)}
@@ -734,45 +816,164 @@ export default function Dashboard() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveVideo} className="space-y-6">
+            <form onSubmit={handleSaveVideo} className="space-y-8">
               <div>
-                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Video Title</label>
+                <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Video / Film Title</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Nagarhole Wildlife Expedition"
+                  placeholder="e.g. Kabini Leopards - Shadow of the Jungle"
                   value={vTitle}
                   onChange={(e) => setVTitle(e.target.value)}
                   className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">YouTube Video Link / URL</label>
-                  <input
-                    type="url"
-                    placeholder="https://www.youtube.com/watch?v=..."
-                    value={vYoutubeUrl}
-                    onChange={(e) => setVYoutubeUrl(e.target.value)}
-                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
-                  />
-                  <p className="text-[10px] text-white/40 mt-1">Full YouTube video link (opens in site video player).</p>
+              {/* 1. Direct Video Upload Section */}
+              <div className="p-6 bg-white/[0.02] border border-white/10 rounded-xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider font-semibold text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      Upload & Compress Video (720p HD Web Stream)
+                    </label>
+                    <p className="text-[11px] text-white/40 mt-0.5">
+                      Videos are automatically converted to 720p resolution (~1.5 Mbps bitrate) for ultra-fast, smooth streaming.
+                    </p>
+                  </div>
+                  {vVideoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVVideoUrl('');
+                        setVOriginalSize(0);
+                        setVCompressedSize(0);
+                        setVCompressionRatio(0);
+                        setVVideoProgress(null);
+                      }}
+                      className="text-[10px] uppercase tracking-wider text-red-400 hover:text-red-300 font-semibold transition-colors cursor-pointer"
+                    >
+                      Remove Video File
+                    </button>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Instagram Reel / Post Link</label>
-                  <input
-                    type="url"
-                    placeholder="https://www.instagram.com/reel/... or /p/..."
-                    value={vInstagramUrl}
-                    onChange={(e) => setVInstagramUrl(e.target.value)}
-                    className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
-                  />
-                  <p className="text-[10px] text-white/40 mt-1">Instagram link (directly opens Instagram on click).</p>
+                {/* Upload Progress Status Banner */}
+                {vVideoUploading && vVideoProgress && (
+                  <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between text-xs text-emerald-300 font-medium">
+                      <span className="flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        {vVideoProgress.stage === 'compressing'
+                          ? 'Compressing & downscaling video to 720p HD...'
+                          : 'Uploading 720p stream to Firebase Storage...'}
+                      </span>
+                      <span className="font-mono font-bold">{vVideoProgress.percent}%</span>
+                    </div>
+
+                    {/* Progress bar */}
+                    <div className="w-full h-2 bg-black/60 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-200 rounded-full"
+                        style={{ width: `${vVideoProgress.percent}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-white/40">
+                      <span>Original file: {formatBytes(vVideoProgress.originalSize)}</span>
+                      <span>Target: 720p Web Stream (1.5 Mbps)</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Uploaded Video Preview */}
+                {vVideoUrl && !vVideoUploading ? (
+                  <div className="space-y-3">
+                    <div className="aspect-[16/9] max-h-72 w-full rounded-xl overflow-hidden bg-black border border-white/15">
+                      <video
+                        src={vVideoUrl}
+                        controls
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+
+                    <div className="p-3 bg-emerald-500/5 border border-emerald-500/20 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-white/80">
+                      <div className="flex items-center gap-2">
+                        <Check className="w-4 h-4 text-emerald-400" />
+                        {vCompressedSize && vCompressedSize < vOriginalSize ? (
+                          <span>Compressed from <strong>{formatBytes(vOriginalSize)}</strong> ➔ <strong>{formatBytes(vCompressedSize)}</strong></span>
+                        ) : (
+                          <span>720p Video ready for web streaming: <strong>{formatBytes(vCompressedSize || vOriginalSize)}</strong></span>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded">
+                        {vCompressionRatio > 0 ? `${vCompressionRatio}% Smaller (720p HD)` : '720p HD Stream'}
+                      </span>
+                    </div>
+                  </div>
+                ) : !vVideoUploading ? (
+                  <div>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/*"
+                      id="direct-video-upload"
+                      onChange={handleVideoFileUpload}
+                      className="hidden"
+                    />
+                    <label
+                      htmlFor="direct-video-upload"
+                      className="w-full border-2 border-dashed border-white/20 hover:border-emerald-500/50 bg-black/40 hover:bg-emerald-500/[0.02] p-6 rounded-xl flex flex-col items-center justify-center gap-2.5 cursor-pointer transition-all group"
+                    >
+                      <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center group-hover:scale-110 group-hover:bg-emerald-500/10 group-hover:border-emerald-500/30 transition-all">
+                        <UploadIcon className="w-5 h-5 text-white/60 group-hover:text-emerald-400" />
+                      </div>
+                      <div className="text-center">
+                        <p className="text-xs font-semibold text-white group-hover:text-emerald-300">
+                          Click or drag video to compress to 720p & upload
+                        </p>
+                        <p className="text-[10px] text-white/40 mt-0.5">
+                          Supports MP4, MOV, WebM (auto-downscales to 720p @ 1.5 Mbps for smooth web playback)
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                ) : null}
+
+                {vVideoUploadError && (
+                  <p className="text-red-400 text-xs mt-1">{vVideoUploadError}</p>
+                )}
+              </div>
+
+              {/* 2. Alternative External Links (YouTube / Instagram) */}
+              <div className="space-y-4">
+                <p className="text-[10px] uppercase tracking-widest font-semibold text-white/50">Or Link External Media</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">YouTube Video Link (Optional)</label>
+                    <input
+                      type="url"
+                      placeholder="https://www.youtube.com/watch?v=..."
+                      value={vYoutubeUrl}
+                      onChange={(e) => setVYoutubeUrl(e.target.value)}
+                      className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Instagram Reel / Post Link (Optional)</label>
+                    <input
+                      type="url"
+                      placeholder="https://www.instagram.com/reel/... or /p/..."
+                      value={vInstagramUrl}
+                      onChange={(e) => setVInstagramUrl(e.target.value)}
+                      className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
+                    />
+                  </div>
                 </div>
               </div>
 
+              {/* 3. Custom Video Thumbnail */}
               <div>
                 <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Custom Video Thumbnail Photograph</label>
                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
@@ -827,7 +1028,7 @@ export default function Dashboard() {
                   <label className="block text-[10px] uppercase tracking-widest font-semibold text-white/50 mb-2">Category / Genre</label>
                   <input
                     type="text"
-                    placeholder="e.g. Wildlife Expedition, Documentary"
+                    placeholder="e.g. Wildlife Cinema, Documentary"
                     value={vGenre}
                     onChange={(e) => setVGenre(e.target.value)}
                     className="w-full bg-black border border-white/15 focus:border-white/40 rounded-lg px-4 py-3 text-sm text-white placeholder-white/20 outline-none transition-colors"
@@ -872,16 +1073,16 @@ export default function Dashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={vSaving}
+                  disabled={vSaving || vVideoUploading}
                   className="bg-white text-black hover:bg-white/95 px-8 py-3.5 rounded-lg text-xs font-bold uppercase tracking-[0.2em] flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50"
                 >
                   {vSaving ? (
                     <>
-                      <RefreshCw className="w-4 h-4 animate-spin" /> Saving Video...
+                      <RefreshCw className="w-4 h-4 animate-spin" /> Saving Film...
                     </>
                   ) : (
                     <>
-                      <Check className="w-4 h-4" /> Save Video Link
+                      <Check className="w-4 h-4" /> Save Film
                     </>
                   )}
                 </button>

@@ -23,8 +23,14 @@ export default function Videos() {
 
   const handleSelectVideo = (video) => {
     soundFx.playClick();
+    const hasVideoUrl = !!video.videoUrl && video.videoUrl.trim() !== '';
     const hasInsta = !!video.instagramUrl && video.instagramUrl.trim() !== '';
     const hasYoutube = !!video.youtubeUrl && extractYoutubeId(video.youtubeUrl) !== '';
+
+    if (hasVideoUrl) {
+      setSelectedVideo({ ...video, isDirectVideo: true, videoSrc: video.videoUrl });
+      return;
+    }
 
     if (hasInsta && !hasYoutube) {
       window.open(video.instagramUrl, '_blank', 'noopener,noreferrer');
@@ -33,7 +39,7 @@ export default function Videos() {
 
     const videoId = extractYoutubeId(video.youtubeUrl) || video.youtubeId || 'dQw4w9WgXcQ';
     const embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
-    setSelectedVideo({ ...video, embedUrl });
+    setSelectedVideo({ ...video, isDirectVideo: false, embedUrl });
   };
 
   // Hide navbar and volume button when video player is active, pause audio, and restart audio when closed
@@ -118,16 +124,26 @@ export default function Videos() {
 
               {/* Large Cinematic Video Card (Borderless) */}
               <div
-                className="relative z-[99993] w-full max-w-[94vw] lg:max-w-6xl xl:max-w-7xl max-h-[88vh] aspect-[16/9] rounded-2xl overflow-hidden shadow-[0_30px_100px_rgba(0,0,0,0.95)] border-none bg-black pointer-events-auto"
+                className="relative z-[99993] w-full max-w-[94vw] lg:max-w-6xl xl:max-w-7xl max-h-[88vh] aspect-[16/9] rounded-2xl overflow-hidden shadow-[0_30px_100px_rgba(0,0,0,0.95)] border-none bg-black pointer-events-auto flex items-center justify-center"
                 onClick={(e) => e.stopPropagation()}
               >
-                <iframe
-                  src={selectedVideo.embedUrl}
-                  title={selectedVideo.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  className="w-full h-full border-none"
-                />
+                {selectedVideo.isDirectVideo ? (
+                  <video
+                    src={selectedVideo.videoSrc}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <iframe
+                    src={selectedVideo.embedUrl}
+                    title={selectedVideo.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    className="w-full h-full border-none"
+                  />
+                )}
               </div>
             </motion.div>
           )}

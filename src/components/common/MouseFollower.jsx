@@ -65,6 +65,11 @@ export default function MouseFollower() {
   const [cursorMode, setCursorMode] = useState('default'); // 'default' | 'navbar' | 'card'
   const [isTransitionActive, setIsTransitionActive] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
+  const [isFinePointer, setIsFinePointer] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.matchMedia('(pointer: fine) and (min-width: 768px)').matches;
+  });
+
   const cursorRef = useRef(null);
   const hasInitialized = useRef(false);
   const cursorModeRef = useRef('default');
@@ -72,7 +77,25 @@ export default function MouseFollower() {
   const isDomHoveredRef = useRef('default');
   const isTransitionActiveRef = useRef(false);
 
+  // Check for desktop/mouse device
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(pointer: fine) and (min-width: 768px)');
+    const handleMediaChange = () => {
+      setIsFinePointer(mediaQuery.matches);
+    };
+    handleMediaChange();
+
+    mediaQuery.addEventListener('change', handleMediaChange);
+    window.addEventListener('resize', handleMediaChange);
+    return () => {
+      mediaQuery.removeEventListener('change', handleMediaChange);
+      window.removeEventListener('resize', handleMediaChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isFinePointer) return;
     const cursor = cursorRef.current;
     if (!cursor) return;
 
@@ -203,17 +226,17 @@ export default function MouseFollower() {
       document.removeEventListener('mouseleave', handleMouseLeave);
       document.removeEventListener('mouseenter', handleMouseEnter);
     };
-  }, []);
+  }, [isFinePointer]);
 
   const isCard = !isTransitionActive && cursorMode === 'card';
   const size = isTransitionActive ? 8 : isCard ? 64 : cursorMode === 'navbar' ? 16 : 8;
 
-  if (typeof document === 'undefined') return null;
+  if (!isFinePointer || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       ref={cursorRef}
-      className="fixed top-0 left-0 rounded-full bg-white flex items-center justify-center pointer-events-none z-[999999] will-change-transform"
+      className="hidden md:flex fixed top-0 left-0 rounded-full bg-white items-center justify-center pointer-events-none z-[999999] will-change-transform"
       style={{
         width: `${size}px`,
         height: `${size}px`,
