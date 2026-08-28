@@ -106,10 +106,12 @@ export const extractVideoThumbnail = (source, timeOffset = 1.0) => {
 
 /**
  * Compress and downscale video to 720p resolution with web-optimized bitrate (~1.5 Mbps)
+ * and trim duration to a maximum of 15 seconds for ultra-fast web streaming.
  * 
  * @param {File} file - Original video file
  * @param {Object} options
  * @param {number} options.maxDimension - Max dimension (default: 1280 for 720p)
+ * @param {number} options.maxDuration - Max duration in seconds (default: 15)
  * @param {number} options.targetBitrate - Target bitrate (default: 1500000 = 1.5 Mbps)
  * @param {Function} options.onProgress - Progress callback ({ percent, currentTime, duration })
  * @returns {Promise<{ blob: Blob, mimeType: string, originalSize: number, compressedSize: number, compressionRatio: number }>}
@@ -117,6 +119,7 @@ export const extractVideoThumbnail = (source, timeOffset = 1.0) => {
 export const compressVideoTo720p = async (file, options = {}) => {
   const {
     maxDimension = 1280,
+    maxDuration = 15, // Cap video to 15 seconds maximum
     targetBitrate = 1500000, // 1.5 Mbps for smooth web streaming
     onProgress = null,
   } = options;
@@ -214,7 +217,7 @@ export const compressVideoTo720p = async (file, options = {}) => {
       });
     };
 
-    // Safety timeout: max 60s total for safety
+    // Safety timeout: max 35s total
     safetyTimeout = setTimeout(() => {
       console.warn('Video compression reached safety limit, completing with available data.');
       if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -222,13 +225,15 @@ export const compressVideoTo720p = async (file, options = {}) => {
       } else {
         finish(null);
       }
-    }, 60000);
+    }, 35000);
 
     video.onloadedmetadata = () => {
       try {
         const origWidth = video.videoWidth || 1280;
         const origHeight = video.videoHeight || 720;
-        const duration = video.duration || 1;
+        const rawDuration = video.duration || 1;
+        // Trim to 15 seconds if longer
+        const targetDuration = Math.min(rawDuration, maxDuration);
 
         // Calculate 720p dimensions (max 1280 on long edge, even numbers)
         let width = origWidth;
@@ -313,18 +318,20 @@ export const compressVideoTo720p = async (file, options = {}) => {
           const now = Date.now();
           if (now - lastReport > 100 && typeof onProgress === 'function') {
             lastReport = now;
-            const pct = Math.min(99, Math.round((video.currentTime / duration) * 100));
+            const pct = Math.min(99, Math.round((video.currentTime / targetDuration) * 100));
             onProgress({
               percent: pct,
               currentTime: video.currentTime,
-              duration,
+              duration: targetDuration,
             });
           }
 
-          if (video.currentTime >= duration - 0.08 || video.ended) {
+          // Cut at 15 seconds targetDuration or end of video
+          if (video.currentTime >= targetDuration - 0.08 || video.ended) {
             if (typeof onProgress === 'function') {
-              onProgress({ percent: 100, currentTime: duration, duration });
+              onProgress({ percent: 100, currentTime: targetDuration, duration: targetDuration });
             }
+            video.pause();
             setTimeout(() => {
               if (mediaRecorder && mediaRecorder.state === 'recording') {
                 mediaRecorder.stop();
@@ -342,7 +349,7 @@ export const compressVideoTo720p = async (file, options = {}) => {
 
         video.onended = () => {
           if (typeof onProgress === 'function') {
-            onProgress({ percent: 100, currentTime: duration, duration });
+            onProgress({ percent: 100, currentTime: targetDuration, duration: targetDuration });
           }
           setTimeout(() => {
             if (mediaRecorder && mediaRecorder.state === 'recording') {

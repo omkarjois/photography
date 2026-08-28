@@ -838,7 +838,7 @@ export default function Dashboard() {
                       Upload & Compress Video (720p HD Web Stream)
                     </label>
                     <p className="text-[11px] text-white/40 mt-0.5">
-                      Videos are automatically converted to 720p resolution (~1.5 Mbps bitrate) for ultra-fast, smooth streaming.
+                      Videos are automatically converted to 720p HD (~1.5 Mbps bitrate) and trimmed to a max of 15s for instant web streaming.
                     </p>
                   </div>
                   {vVideoUrl && (
