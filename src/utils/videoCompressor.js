@@ -304,10 +304,9 @@ export const compressVideoTo720p = async (file, options = {}) => {
         // Start recording
         mediaRecorder.start(200);
 
-        // Speed up playback to 2x for faster transcoding if supported
-        try {
-          video.playbackRate = 2.0;
-        } catch (_) {}
+        // Keep 1.0x natural playback rate so output framerate and speed match original video
+        video.playbackRate = 1.0;
+        video.defaultPlaybackRate = 1.0;
 
         let lastReport = 0;
         const renderLoop = () => {
