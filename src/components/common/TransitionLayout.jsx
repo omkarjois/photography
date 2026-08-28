@@ -95,7 +95,7 @@ const TransitionLayout = ({ children }) => {
           }}
         >
           <img
-            src="/logo.png"
+            src="/images/logo.png"
             alt="Logo"
             className="w-[102px] h-[102px] md:w-[114px] md:h-[114px] object-contain brightness-125 select-none drop-shadow-[0_0_20px_rgba(255,255,255,0.5)]"
           />

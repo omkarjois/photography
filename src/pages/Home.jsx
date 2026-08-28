@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { useGallery } from '../hooks/useGallery';
-import SplashScreen from '../components/layout/SplashScreen';
+import { useGallery } from '../context/useGallery';
+import SplashScreen from '../components/common/SplashScreen';
 import SEO from '../components/common/SEO';
 import SpiralShowcase from '../components/gallery/SpiralShowcase';
 

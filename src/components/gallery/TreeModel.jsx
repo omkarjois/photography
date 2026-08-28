@@ -25,7 +25,7 @@ export const TREE_CONFIG = {
 };
 
 /**
- * Dedicated TreeModel component loaded from /public/tree.glb
+ * Dedicated TreeModel component loaded from /public/3d_models/tree.glb
  * Moves vertically up/down and rotates around the Y-axis in sync with the spiral scroll
  */
 export default function TreeModel({
@@ -39,7 +39,7 @@ export default function TreeModel({
   ...props
 }) {
   const groupRef = useRef();
-  const { scene } = useGLTF('/tree.glb');
+  const { scene } = useGLTF('/3d_models/tree.glb');
 
   // Convert rotation angles from DEGREES to RADIANS for Three.js
   const rotationInRadians = useMemo(() => {
@@ -114,4 +114,4 @@ export default function TreeModel({
 }
 
 // Preload the GLTF asset so it streams immediately on load
-useGLTF.preload('/tree.glb');
+useGLTF.preload('/3d_models/tree.glb');

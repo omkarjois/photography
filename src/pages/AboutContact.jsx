@@ -1,5 +1,5 @@
 import React from 'react';
-import GradedCardSlab from '../components/about/GradedCardSlab';
+import GradedCardSlab from '../components/gallery/GradedCardSlab';
 import SEO from '../components/common/SEO';
 
 export default function AboutContact() {

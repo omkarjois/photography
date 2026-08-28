@@ -6,7 +6,7 @@ import TreeModel from './TreeModel';
 import * as THREE from 'three';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
-import { TextAnimate } from '../magicui/text-animate';
+import { TextAnimate } from '../ui/text-animate';
 
 // Helper to ensure Firebase Storage and external URLs have CORS headers for WebGL
 function getCORSFriendlyUrl(url) {

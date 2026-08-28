@@ -7,7 +7,7 @@ import {
   deleteDoc,
   writeBatch 
 } from 'firebase/firestore';
-import { portfolioData as defaultData } from '../data/portfolioData';
+import { portfolioData as defaultData } from '../context/portfolioData';
 
 // Helper to create standard URL-friendly ID from title
 const generateSlug = (title, year) => {
@@ -24,21 +24,9 @@ export const fetchAlbumsFromFirestore = async () => {
   const albumsCol = collection(db, 'albums');
   const photosCol = collection(db, 'photos');
 
-  // Helper promise that rejects after 5 seconds to prevent loader hanging
-  const timeoutPromise = new Promise((_, reject) => 
-    setTimeout(() => reject(new Error("Database connection timed out. Please check your keys in .env.local and verify your Firestore security rules.")), 5000)
-  );
-
-  // Fetch collections concurrently
-  const fetchPromise = Promise.all([
+  const [albumsSnap, photosSnap] = await Promise.all([
     getDocs(albumsCol),
     getDocs(photosCol)
-  ]);
-
-  // Race fetching against our 5-second connection timeout
-  const [albumsSnap, photosSnap] = await Promise.race([
-    fetchPromise,
-    timeoutPromise
   ]);
   
   const photosList = [];
@@ -63,6 +51,12 @@ export const fetchAlbumsFromFirestore = async () => {
 
   // Sort albums by number sequence
   joinedAlbums.sort((a, b) => (a.number || '').localeCompare(b.number || ''));
+
+  // If Firestore has no documents yet, return default preset albums
+  if (joinedAlbums.length === 0 && defaultData && defaultData.length > 0) {
+    return defaultData;
+  }
+
   return joinedAlbums;
 };
 

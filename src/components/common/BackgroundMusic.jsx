@@ -48,7 +48,7 @@ export default function BackgroundMusic() {
 
   useEffect(() => {
     // Create background audio instance
-    const audio = new Audio('/Website_audio.mp3');
+    const audio = new Audio('/audio/Website_audio.mp3');
     audio.loop = true;
     audio.volume = 0.35;
     audio.preload = 'auto';

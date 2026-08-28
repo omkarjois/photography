@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 const DEFAULT_TITLE = 'Omkar Jois Photography | Fine Art Wildlife & Landscape Portfolio';
 const DEFAULT_DESCRIPTION = 'Official portfolio of Omkar Jois, fine art wildlife & landscape photographer. Capturing raw nature, Himalayan expeditions, rare wildlife moments, and documentary cinema.';
 const BASE_URL = 'https://omkarjoisphotography.com';
-const DEFAULT_IMAGE = `${BASE_URL}/logo.png`;
+const DEFAULT_IMAGE = `${BASE_URL}/images/logo.png`;
 
 export default function SEO({ title, description, image, path = '' }) {
   const fullTitle = title ? `${title} | Omkar Jois Photography` : DEFAULT_TITLE;

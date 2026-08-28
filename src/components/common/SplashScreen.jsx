@@ -184,7 +184,7 @@ export default function SplashScreen({ onComplete }) {
             className="w-44 h-44 sm:w-64 sm:h-64 relative flex items-center justify-center"
           >
             <img
-              src="/logo.png"
+              src="/images/logo.png"
               alt="Omkar Jois Logo"
               className="w-full h-full object-contain mix-blend-screen select-none pointer-events-none drop-shadow-[0_10px_40px_rgba(255,255,255,0.12)]"
             />

@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { motion, useScroll, useTransform, AnimatePresence } from 'framer-motion';
-import { useGallery } from '../hooks/useGallery';
+import { useGallery } from '../context/useGallery';
 import { soundFx } from '../utils/audioEffects';
 import SEO from '../components/common/SEO';
-import { TextAnimate } from '../components/magicui/text-animate';
+import { TextAnimate } from '../components/ui/text-animate';
 import TextReveal from '../components/ui/text-reveal';
 
 const ImagePanel = React.memo(function ImagePanel({ photo, i, totalPanels, scrollYProgress, onClick }) {

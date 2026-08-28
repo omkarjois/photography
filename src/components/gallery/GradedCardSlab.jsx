@@ -1,8 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import { MousePointerClick, RotateCcw } from 'lucide-react';
-import profileImg from '../../assets/Omkar.jpg';
 import { soundFx } from '../../utils/audioEffects';
+
+const profileImg = '/images/Omkar.jpg';
 
 /**
  * 3D Interactive Slab Card Wrapper with local center-axis tilt physics

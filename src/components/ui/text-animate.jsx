@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { cn } from "../../lib/utils";
+import { cn } from "../../utils/helpers";
 
 const motionElements = {
   article: motion.article,

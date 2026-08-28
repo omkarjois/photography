@@ -1,17 +1,17 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import Navbar from './components/layout/Navbar';
-import ScrollToTop from './components/layout/ScrollToTop';
+import Navbar from './components/common/Navbar';
+import ScrollToTop from './components/common/ScrollToTop';
 import BackgroundMusic from './components/common/BackgroundMusic';
-import TransitionLayout from './components/layout/TransitionLayout';
+import TransitionLayout from './components/common/TransitionLayout';
 import MouseFollower from './components/common/MouseFollower';
 import Home from './pages/Home';
 import Videos from './pages/Videos';
 import AboutContact from './pages/AboutContact';
 import AlbumStory from './pages/AlbumStory';
 import Login from './pages/Login';
-import Dashboard from './pages/Admin/Dashboard';
+import Dashboard from './pages/Dashboard';
 import { soundFx } from './utils/audioEffects';
 
 function AppLayout() {

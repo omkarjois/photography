@@ -171,7 +171,7 @@ export default function Navbar() {
             isVisible ? 'pointer-events-auto' : 'pointer-events-none invisible'
           }`}
         >
-          <img src="/logo.png" alt="Logo" className={`w-10 h-10 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
+          <img src="/images/logo.png" alt="Logo" className={`w-10 h-10 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
           <WordRotate
             as="span"
             words={['omkar jois']}

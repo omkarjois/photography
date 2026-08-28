@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 
 /**
  * Navbar element selector for buttons, links, and items in the navigation bar
@@ -55,13 +56,19 @@ const CLICKABLE_SELECTOR = [
  * 
  * - Standard native cursor remains locked to the default pointer.
  * - Minimalist 8px white circle lags behind the mouse.
- * - On hovering navbar buttons:
- *   - Grows 2x its normal size (16px) with negative inversion and no arrow.
- * - On hovering cards & media:
- *   - Expands to 72px with negative color inversion (`mix-blend-mode: difference`).
- *   - The diagonal arrow in the center reveals the EXACT color of the background behind it!
+ * - On Admin & Login pages:
+ *   - On buttons and clickables: expands to the 16px version with negative inversion and no arrow.
+ * - On Main Gallery pages:
+ *   - On navbar buttons: grows to 16px with negative inversion and no arrow.
+ *   - On cards & media: expands to 64px with negative color inversion and background-inheriting arrow.
  */
 export default function MouseFollower() {
+  const location = useLocation();
+  const isAdminOrLoginPage = 
+    location.pathname === '/login' || 
+    location.pathname === '/upload' || 
+    location.pathname.startsWith('/admin');
+
   const [cursorMode, setCursorMode] = useState('default'); // 'default' | 'navbar' | 'card'
   const [isTransitionActive, setIsTransitionActive] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -76,6 +83,11 @@ export default function MouseFollower() {
   const isCanvasHoveredRef = useRef(false);
   const isDomHoveredRef = useRef('default');
   const isTransitionActiveRef = useRef(false);
+  const isAdminPageRef = useRef(isAdminOrLoginPage);
+
+  useEffect(() => {
+    isAdminPageRef.current = isAdminOrLoginPage;
+  }, [isAdminOrLoginPage]);
 
   // Check for desktop/mouse device
   useEffect(() => {
@@ -113,10 +125,16 @@ export default function MouseFollower() {
       }
 
       let nextMode = 'default';
-      if (isDomHoveredRef.current === 'navbar') {
-        nextMode = 'navbar';
-      } else if (active || isDomHoveredRef.current === 'card') {
-        nextMode = 'card';
+      if (isAdminPageRef.current) {
+        if (isDomHoveredRef.current === 'navbar' || active) {
+          nextMode = 'navbar';
+        }
+      } else {
+        if (isDomHoveredRef.current === 'navbar') {
+          nextMode = 'navbar';
+        } else if (active || isDomHoveredRef.current === 'card') {
+          nextMode = 'card';
+        }
       }
 
       if (nextMode !== cursorModeRef.current) {
@@ -167,18 +185,31 @@ export default function MouseFollower() {
       );
 
       let domMode = 'default';
-      if (isNavbar && isDomClickable) {
-        domMode = 'navbar';
-      } else if (isDomClickable) {
-        domMode = 'card';
+      if (isAdminPageRef.current) {
+        // In all admin and login pages, buttons and clickables use the 16px mode
+        if (isDomClickable || isNavbar) {
+          domMode = 'navbar';
+        }
+      } else {
+        if (isNavbar && isDomClickable) {
+          domMode = 'navbar';
+        } else if (isDomClickable) {
+          domMode = 'card';
+        }
       }
       isDomHoveredRef.current = domMode;
 
       let nextMode = 'default';
-      if (domMode === 'navbar') {
-        nextMode = 'navbar';
-      } else if (domMode === 'card' || isCanvasHoveredRef.current) {
-        nextMode = 'card';
+      if (isAdminPageRef.current) {
+        if (domMode === 'navbar' || isCanvasHoveredRef.current) {
+          nextMode = 'navbar';
+        }
+      } else {
+        if (domMode === 'navbar') {
+          nextMode = 'navbar';
+        } else if (domMode === 'card' || isCanvasHoveredRef.current) {
+          nextMode = 'card';
+        }
       }
 
       if (nextMode !== cursorModeRef.current) {
@@ -228,7 +259,7 @@ export default function MouseFollower() {
     };
   }, [isFinePointer]);
 
-  const isCard = !isTransitionActive && cursorMode === 'card';
+  const isCard = !isAdminOrLoginPage && !isTransitionActive && cursorMode === 'card';
   const size = isTransitionActive ? 8 : isCard ? 64 : cursorMode === 'navbar' ? 16 : 8;
 
   if (!isFinePointer || typeof document === 'undefined') return null;
@@ -257,6 +288,7 @@ export default function MouseFollower() {
         The Arrow Icon uses black stroke inside mix-blend-mode: difference.
         Because |#000000 - background| = background, the arrow directly inherits
         the EXACT pixel color, texture, and image content of the background behind it!
+        Only displayed in card mode on non-admin pages.
       */}
       <svg
         width="26"

@@ -13,42 +13,59 @@ import {
   reorderVideosInFirestore
 } from '../services/portfolioService';
 
+import { portfolioData as defaultData } from './portfolioData';
+
 const PortfolioContext = createContext(null);
 
 export function PortfolioProvider({ children }) {
-  const [albums, setAlbums] = useState([]);
+  const [albums, setAlbums] = useState(() => defaultData || []);
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   // Load portfolios and videos on mount
   useEffect(() => {
+    let isMounted = true;
+
     const fetchData = async () => {
-      setLoading(true);
       try {
         const [joinedAlbums, fetchedVideos] = await Promise.all([
           fetchAlbumsFromFirestore(),
           fetchVideosFromFirestore()
         ]);
-        setAlbums(joinedAlbums);
-        setVideos(fetchedVideos);
-        setError(null);
+        if (isMounted) {
+          if (joinedAlbums && joinedAlbums.length > 0) {
+            setAlbums(joinedAlbums);
+          } else {
+            setAlbums(defaultData || []);
+          }
+          if (fetchedVideos) {
+            setVideos(fetchedVideos);
+          }
+          setError(null);
+        }
       } catch (err) {
-        console.error("Error fetching database content:", err);
-        setError(err.message || "Failed to load database content.");
-        setAlbums([]);
-        setVideos([]);
+        console.warn("Could not load from live cloud Firestore:", err);
+        if (isMounted) {
+          setError(err.message || "Could not connect to Firebase database.");
+          setAlbums(defaultData || []);
+        }
       } finally {
-        setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     fetchData();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  // Add a new album
+  // Add a new album (background sync, no page unmount)
   const addAlbum = async (albumInput) => {
-    setLoading(true);
     try {
       const newAlbum = await createAlbumInFirestore(albumInput, albums);
       setAlbums((prev) => [...prev, newAlbum]);
@@ -57,14 +74,11 @@ export function PortfolioProvider({ children }) {
       console.error("Error adding new album:", err);
       setError("Failed to create new album.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
-  // Update existing album
+  // Update existing album (background sync, no page unmount)
   const updateAlbum = async (albumId, updatedFields) => {
-    setLoading(true);
     try {
       const updatedAlbum = await updateAlbumInFirestore(albumId, updatedFields, albums);
       setAlbums((prev) => prev.map(a => a.id === albumId ? updatedAlbum : a));
@@ -72,14 +86,11 @@ export function PortfolioProvider({ children }) {
       console.error("Error updating album:", err);
       setError("Failed to save album updates.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
-  // Delete album
+  // Delete album (background sync, no page unmount)
   const deleteAlbum = async (albumId) => {
-    setLoading(true);
     try {
       const updatedAlbums = await deleteAlbumFromFirestore(albumId, albums);
       setAlbums(updatedAlbums);
@@ -87,29 +98,32 @@ export function PortfolioProvider({ children }) {
       console.error("Error deleting album:", err);
       setError("Failed to delete album.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
-  // Reorder albums sequence list
+  // Reorder albums sequence list (Optimistic UI + Background sync)
   const reorderAlbums = async (newOrderedAlbums) => {
-    setLoading(true);
+    // 1. Instantly update UI optimistically
+    const previousAlbums = [...albums];
+    setAlbums(newOrderedAlbums);
+
+    // 2. Persist to Firestore in the background
     try {
       const updatedAlbums = await reorderAlbumsInFirestore(newOrderedAlbums);
-      setAlbums(updatedAlbums);
+      if (updatedAlbums && updatedAlbums.length > 0) {
+        setAlbums(updatedAlbums);
+      }
     } catch (err) {
-      console.error("Error reordering albums:", err);
+      console.error("Error reordering albums in background:", err);
+      // Revert to previous state if write failed
+      setAlbums(previousAlbums);
       setError("Failed to save custom layout sequence.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
   // --- VIDEO HANDLERS ---
   const addVideo = async (videoInput) => {
-    setLoading(true);
     try {
       const newVid = await createVideoInFirestore(videoInput, videos);
       setVideos((prev) => [...prev, newVid]);
@@ -118,13 +132,10 @@ export function PortfolioProvider({ children }) {
       console.error("Error adding new video:", err);
       setError("Failed to add video.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
   const updateVideo = async (videoId, updatedFields) => {
-    setLoading(true);
     try {
       const updatedVid = await updateVideoInFirestore(videoId, updatedFields, videos);
       setVideos((prev) => prev.map(v => v.id === videoId ? updatedVid : v));
@@ -132,13 +143,10 @@ export function PortfolioProvider({ children }) {
       console.error("Error updating video:", err);
       setError("Failed to update video.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
   const deleteVideo = async (videoId) => {
-    setLoading(true);
     try {
       const updatedVideos = await deleteVideoFromFirestore(videoId, videos);
       setVideos(updatedVideos);
@@ -146,28 +154,32 @@ export function PortfolioProvider({ children }) {
       console.error("Error deleting video:", err);
       setError("Failed to delete video.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
+  // Reorder videos sequence list (Optimistic UI + Background sync)
   const reorderVideos = async (newOrderedVideos) => {
-    setLoading(true);
+    // 1. Instantly update UI optimistically
+    const previousVideos = [...videos];
+    setVideos(newOrderedVideos);
+
+    // 2. Persist to Firestore in the background
     try {
       const updatedVideos = await reorderVideosInFirestore(newOrderedVideos);
-      setVideos(updatedVideos);
+      if (updatedVideos && updatedVideos.length > 0) {
+        setVideos(updatedVideos);
+      }
     } catch (err) {
-      console.error("Error reordering videos:", err);
+      console.error("Error reordering videos in background:", err);
+      // Revert to previous state if write failed
+      setVideos(previousVideos);
       setError("Failed to reorder videos.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 
   // Reset database back to original defaults
   const resetToDefaultData = async () => {
-    setLoading(true);
     try {
       const defaultAlbums = await resetDatabaseToDefaults();
       setAlbums(defaultAlbums);
@@ -176,8 +188,6 @@ export function PortfolioProvider({ children }) {
       console.error("Error resetting database:", err);
       setError("Failed to perform database seed reset.");
       throw err;
-    } finally {
-      setLoading(false);
     }
   };
 

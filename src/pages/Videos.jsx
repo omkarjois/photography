@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ExternalLink } from 'lucide-react';
-import { useGallery } from '../hooks/useGallery';
+import { useGallery } from '../context/useGallery';
 import { extractYoutubeId } from '../services/portfolioService';
 import { soundFx } from '../utils/audioEffects';
 import MasonryFilmsGrid from '../components/gallery/MasonryFilmsGrid';

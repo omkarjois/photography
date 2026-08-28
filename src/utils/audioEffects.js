@@ -71,7 +71,7 @@ class AudioManager {
 
     try {
       this.init();
-      const response = await fetch('/swoosh_deep.mp3');
+      const response = await fetch('/audio/swoosh_deep.mp3');
       const arrayBuffer = await response.arrayBuffer();
 
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -164,7 +164,7 @@ class AudioManager {
       this.playBuffer(this.swooshForwardBuffer, volume);
     } else {
       try {
-        const audio = new Audio('/swoosh_deep.mp3');
+        const audio = new Audio('/audio/swoosh_deep.mp3');
         audio.volume = volume;
         audio.play().catch(() => {});
       } catch (e) {}

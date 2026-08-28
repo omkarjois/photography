@@ -236,6 +236,8 @@ export const listAllStorageImages = async (folderPath = '', onItemLoaded = null)
   }
 };
 
+export const fetchStorageImages = listAllStorageImages;
+
 /**
  * Overwrite an existing image in Firebase Storage with a new resized binary blob
  */
