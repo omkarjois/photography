@@ -31,24 +31,30 @@ export default function Videos() {
 
   const handleSelectVideo = (video) => {
     soundFx.playClick();
-    const hasVideoUrl = !!video.videoUrl && video.videoUrl.trim() !== '';
+    const ytId = extractYoutubeId(video.youtubeUrl) || (video.youtubeId ? extractYoutubeId(video.youtubeId) || video.youtubeId : '');
+    const hasYoutube = !!ytId && ytId.trim() !== '';
     const hasInsta = !!video.instagramUrl && video.instagramUrl.trim() !== '';
-    const hasYoutube = !!video.youtubeUrl && extractYoutubeId(video.youtubeUrl) !== '';
+    const hasVideoUrl = !!video.videoUrl && video.videoUrl.trim() !== '';
 
+    // 1. YouTube video -> open YouTube video player modal in the website
+    if (hasYoutube) {
+      const embedUrl = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`;
+      setSelectedVideo({ ...video, isDirectVideo: false, embedUrl });
+      return;
+    }
+
+    // 2. Instagram video/reel -> open the Instagram page
+    if (hasInsta) {
+      window.open(video.instagramUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    // 3. Fallback: direct video file in Firebase if no YouTube/Instagram link
     if (hasVideoUrl) {
       const cachedSrc = globalVideoBlobCache.get(video.videoUrl) || video.videoUrl;
       setSelectedVideo({ ...video, isDirectVideo: true, videoSrc: cachedSrc });
       return;
     }
-
-    if (hasInsta && !hasYoutube) {
-      window.open(video.instagramUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-
-    const videoId = extractYoutubeId(video.youtubeUrl) || video.youtubeId || 'dQw4w9WgXcQ';
-    const embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
-    setSelectedVideo({ ...video, isDirectVideo: false, embedUrl });
   };
 
   // Hide navbar and volume button when video player is active, pause audio, and restart audio when closed

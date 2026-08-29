@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { soundFx } from '../../utils/audioEffects';
 import { preloadAllVideosInParallel, preloadVideo, globalVideoBlobCache } from '../../utils/videoPreloader';
+import { extractYoutubeId } from '../../services/portfolioService';
 import WordRotate from '../ui/word-rotate';
 
 const InstagramIcon = ({ className = "w-4 h-4" }) => (
@@ -29,7 +30,8 @@ function distributeAndInterleave(items, numCols = 3) {
   const horizontals = [];
 
   items.forEach((item) => {
-    const isInstaOnly = !!item.instagramUrl && !item.youtubeUrl;
+    const ytId = extractYoutubeId(item.youtubeUrl) || item.youtubeId;
+    const isInstaOnly = !!item.instagramUrl && !ytId;
     const isVertical = item.aspectRatio === 'vertical' || item.aspectRatio === '9:16' || isInstaOnly;
     if (isVertical) {
       verticals.push({ ...item, isVertical: true });
@@ -300,7 +302,9 @@ function FilmCard({ video, onSelect }) {
     return globalVideoBlobCache.get(video.videoUrl) || null;
   });
   const videoRef = useRef(null);
-  const isInstagram = !!video.instagramUrl && (!video.youtubeUrl || video.youtubeUrl.trim() === '');
+  const ytId = extractYoutubeId(video.youtubeUrl) || video.youtubeId;
+  const isYoutube = !!ytId && ytId.trim() !== '';
+  const isInstagram = !!video.instagramUrl && (!isYoutube || video.instagramUrl.trim() !== '');
   const thumbUrl = video.image || video.thumbnail || video.thumbnailUrl || video.coverImage || '';
 
   const rawTitle = video.title || '';
@@ -401,12 +405,12 @@ function FilmCard({ video, onSelect }) {
       )}
 
       {/* TOP RIGHT: Clean White Platform Icon */}
-      <div className="absolute top-4 right-4 z-20 pointer-events-none text-white">
+      <div className="absolute top-4 right-4 z-20 pointer-events-none text-white drop-shadow-md">
         {isInstagram ? (
           <InstagramIcon className="w-4 h-4 text-white" />
-        ) : (
+        ) : isYoutube ? (
           <YoutubeIcon className="w-4 h-4 text-white" />
-        )}
+        ) : null}
       </div>
 
       {/* BOTTOM: Video Title in ALL CAPS White with Word Rotate on hover */}

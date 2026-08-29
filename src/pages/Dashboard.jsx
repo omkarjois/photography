@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useGallery } from '../context/useGallery';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,7 +27,8 @@ import {
   Lock, 
   GripVertical,
   Play,
-  Images
+  Images,
+  Maximize2
 } from 'lucide-react';
 
 export default function Dashboard() {
@@ -143,6 +145,26 @@ export default function Dashboard() {
   // Dashboard / Album Editor States
   const [isEditing, setIsEditing] = useState(false);
   const [editAlbumId, setEditAlbumId] = useState(null);
+  const [fullscreenImage, setFullscreenImage] = useState(null);
+
+  // Toggle lightbox global event & keyboard Escape listener for fullscreen image preview
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('lightbox-toggle', { detail: { open: !!fullscreenImage } }));
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && fullscreenImage) {
+        soundFx.playClick();
+        setFullscreenImage(null);
+      }
+    };
+    if (fullscreenImage) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      window.dispatchEvent(new CustomEvent('lightbox-toggle', { detail: { open: false } }));
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [fullscreenImage]);
 
   // Video Editor States
   const [isEditingVideo, setIsEditingVideo] = useState(false);
@@ -1610,9 +1632,31 @@ export default function Dashboard() {
                         )}
                       </div>
 
-                      <div className="w-full aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3 border border-white/5 group">
+                      <div 
+                        onClick={() => {
+                          if (coverImage && !coverUploading) {
+                            soundFx.playClick();
+                            setFullscreenImage({
+                              url: coverImage,
+                              title: title ? `${title} (cover)` : 'story cover photograph',
+                              description: description || ''
+                            });
+                          }
+                        }}
+                        className={`w-full aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3 border border-white/5 group ${
+                          coverImage ? 'cursor-pointer' : ''
+                        }`}
+                        title={coverImage ? "click to view full screen" : ""}
+                      >
                         {coverImage ? (
-                          <img src={coverImage} alt="Cover Preview" className="w-full h-full object-cover" />
+                          <>
+                            <img src={coverImage} alt="Cover Preview" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center pointer-events-none">
+                              <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-black/75 backdrop-blur-md px-3 py-1.5 rounded-full text-[11px] font-medium text-white flex items-center gap-1.5 shadow-lg lowercase">
+                                <Maximize2 className="w-3 h-3" /> view full screen
+                              </span>
+                            </div>
+                          </>
                         ) : (
                           <div className="text-center p-4 text-white/20">
                             <FileImage className="w-8 h-8 mx-auto mb-2" />
@@ -1815,9 +1859,36 @@ export default function Dashboard() {
 
                           {/* Photo Thumbnail */}
                           <div className="w-full sm:w-36 flex flex-col justify-between shrink-0">
-                            <div className="aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden relative border border-white/5">
+                            <div 
+                              onClick={() => {
+                                if (photo.url && !photoProgress[idx]) {
+                                  soundFx.playClick();
+                                  setFullscreenImage({
+                                    url: photo.url,
+                                    title: photo.name || `photograph #${idx + 1}`,
+                                    description: photo.description || ''
+                                  });
+                                }
+                              }}
+                              className={`aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden relative border border-white/5 group/photo ${
+                                photo.url ? 'cursor-pointer' : ''
+                              }`}
+                              title={photo.url ? "click to view full screen" : ""}
+                            >
                               {photo.url ? (
-                                <img src={photo.url} alt="Photo preview" draggable={false} className="w-full h-full object-cover select-none pointer-events-none" />
+                                <>
+                                  <img 
+                                    src={photo.url} 
+                                    alt="Photo preview" 
+                                    draggable={false} 
+                                    className="w-full h-full object-cover select-none pointer-events-none transition-transform duration-500 group-hover/photo:scale-105" 
+                                  />
+                                  <div className="absolute inset-0 bg-black/0 group-hover/photo:bg-black/35 transition-colors flex items-center justify-center pointer-events-none">
+                                    <span className="opacity-0 group-hover/photo:opacity-100 transition-opacity bg-black/75 backdrop-blur-md p-2 rounded-full text-white shadow-lg">
+                                      <Maximize2 className="w-3.5 h-3.5" />
+                                    </span>
+                                  </div>
+                                </>
                               ) : (
                                 <div className="w-full h-full flex flex-col justify-center items-center text-center p-2 text-white/20">
                                   <FileImage className="w-6 h-6 mb-1" />
@@ -2017,6 +2088,75 @@ export default function Dashboard() {
         )}
 
       </div>
+
+      {/* Fullscreen Image Lightbox Modal for Story Editor */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence mode="wait">
+          {fullscreenImage && (
+            <motion.div
+              key={`fullscreen-img-${fullscreenImage.url}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              data-cursor="navbar"
+              className="fixed inset-0 z-[99990] flex items-center justify-center p-4 sm:p-8 md:p-12 pointer-events-auto select-none"
+            >
+              {/* Fullscreen Dark Backdrop */}
+              <div
+                className="absolute inset-0 bg-black/95 backdrop-blur-2xl cursor-pointer z-[99991]"
+                onClick={() => {
+                  soundFx.playClick();
+                  setFullscreenImage(null);
+                }}
+              />
+
+              {/* Minimalist Floating Top-Right Close Button */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  soundFx.playClick();
+                  setFullscreenImage(null);
+                }}
+                className="fixed top-6 right-6 md:top-8 md:right-8 z-[99999] w-9 h-9 md:w-10 md:h-10 rounded-full bg-white text-black flex items-center justify-center hover:scale-110 active:scale-90 transition-transform cursor-pointer shadow-2xl pointer-events-auto border-none shrink-0"
+                aria-label="Close fullscreen preview"
+              >
+                <X className="w-5 h-5 stroke-[2.5]" />
+              </button>
+
+              {/* Main Fullscreen Image & Caption Container */}
+              <div
+                className="relative z-[99993] max-w-[94vw] max-h-[90vh] flex flex-col items-center justify-center pointer-events-auto gap-3"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="relative max-h-[82vh] max-w-[94vw] flex items-center justify-center overflow-hidden rounded-2xl shadow-[0_30px_100px_rgba(0,0,0,0.95)]">
+                  <img
+                    src={fullscreenImage.url}
+                    alt={fullscreenImage.title || 'Fullscreen photograph preview'}
+                    className="max-w-full max-h-[82vh] w-auto h-auto object-contain rounded-2xl"
+                  />
+                </div>
+
+                {fullscreenImage.title && (
+                  <div className="text-center px-4 py-1">
+                    <h3 className="text-white/80 text-sm sm:text-base font-light tracking-tight lowercase drop-shadow-md">
+                      {fullscreenImage.title}
+                    </h3>
+                    {fullscreenImage.description && (
+                      <p className="text-white/40 text-xs font-light max-w-xl mx-auto line-clamp-2 mt-0.5">
+                        {fullscreenImage.description}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 }

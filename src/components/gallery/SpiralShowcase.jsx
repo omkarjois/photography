@@ -308,7 +308,7 @@ function CurvedPlaneMesh({
   album,
   virtualIndex,
   scrollPosRef,
-  isDraggingRef,
+  hasDraggedRef,
   onSelectAlbum,
   setHoveredAlbum,
   spacing,
@@ -402,7 +402,7 @@ function CurvedPlaneMesh({
       window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
     }
 
-    const isCurrentlyHovered = hoveredRef.current && !isDraggingRef?.current;
+    const isCurrentlyHovered = hoveredRef.current && !hasDraggedRef?.current;
 
     // Smooth hover scale & normal lift physics
     const targetScale = isCurrentlyHovered ? 1.08 : 1.0;
@@ -520,7 +520,7 @@ function CurvedPlaneMesh({
         geometry={geometries.frontGeo}
         onPointerEnter={(e) => {
           e.stopPropagation();
-          if (isDraggingRef?.current) return;
+          if (hasDraggedRef?.current) return;
           if (!isInteractiveRef.current) return;
           if (!hoveredRef.current) {
             soundFx.playHover();
@@ -541,10 +541,12 @@ function CurvedPlaneMesh({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          if (isDraggingRef?.current) return;
-          if (!isInteractiveRef.current) return;
+          if (hasDraggedRef?.current) return;
           soundFx.playClick();
-          onSelectAlbum(album.originalId || album.id);
+          const targetId = album.originalId || album.id;
+          if (targetId) {
+            onSelectAlbum(targetId);
+          }
         }}
       >
         <meshBasicMaterial
@@ -610,7 +612,7 @@ function SpiralCluster({
   coverItems,
   validAlbums,
   scrollPosRef,
-  isDraggingRef,
+  hasDraggedRef,
   onSelectAlbum,
   setHoveredAlbum,
   setCurrentIndex,
@@ -632,7 +634,7 @@ function SpiralCluster({
           album={item}
           virtualIndex={item.virtualIndex}
           scrollPosRef={scrollPosRef}
-          isDraggingRef={isDraggingRef}
+          hasDraggedRef={hasDraggedRef}
           onSelectAlbum={onSelectAlbum}
           setHoveredAlbum={setHoveredAlbum}
           spacing={spacing}
@@ -695,6 +697,8 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   const scrollPosRef = useRef(0);
   const velocityRef = useRef(0);
   const isDragging = useRef(false);
+  const hasDraggedRef = useRef(false);
+  const pointerDownPos = useRef({ x: 0, y: 0 });
   const prevPointer = useRef({ x: 0, y: 0 });
   const lastInteractionTime = useRef(Date.now());
 
@@ -758,12 +762,19 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   // Pointer drag listeners for touch and mouse
   const handlePointerDown = (e) => {
     isDragging.current = true;
+    hasDraggedRef.current = false;
     lastInteractionTime.current = Date.now();
+    pointerDownPos.current = { x: e.clientX, y: e.clientY };
     prevPointer.current = { x: e.clientX, y: e.clientY };
   };
 
   const handlePointerMove = (e) => {
     if (!isDragging.current) return;
+    const totalDist = Math.hypot(e.clientX - pointerDownPos.current.x, e.clientY - pointerDownPos.current.y);
+    if (totalDist > 6) {
+      hasDraggedRef.current = true;
+    }
+
     lastInteractionTime.current = Date.now();
     const dx = e.clientX - prevPointer.current.x;
     const dy = e.clientY - prevPointer.current.y;
@@ -792,6 +803,9 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
 
   const handlePointerUp = () => {
     isDragging.current = false;
+    setTimeout(() => {
+      hasDraggedRef.current = false;
+    }, 60);
   };
 
   // Currently focused or hovered album
@@ -838,7 +852,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
             coverItems={coverItems}
             validAlbums={validAlbums}
             scrollPosRef={scrollPosRef}
-            isDraggingRef={isDragging}
+            hasDraggedRef={hasDraggedRef}
             onSelectAlbum={handleSelectAlbum}
             setHoveredAlbum={setHoveredAlbum}
             setCurrentIndex={setCurrentIndex}

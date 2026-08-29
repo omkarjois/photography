@@ -241,7 +241,17 @@ export default function AlbumStory() {
   // Reorder albums so the selected album appears first, followed seamlessly by the next albums in sequence
   const orderedAlbums = useMemo(() => {
     if (!albums || albums.length === 0) return [];
-    const startIndex = albums.findIndex(a => a.id === albumId);
+    if (!albumId) return albums;
+
+    const target = decodeURIComponent(albumId).toLowerCase().trim().split('-inst-')[0].split('-loop-')[0].split('-dup-')[0];
+    const startIndex = albums.findIndex(a => {
+      if (!a) return false;
+      const aId = String(a.id || '').toLowerCase().trim();
+      const aOrigId = String(a.originalId || '').toLowerCase().trim();
+      const aTitle = String(a.title || '').toLowerCase().trim();
+      return aId === target || aOrigId === target || aId.startsWith(target) || target.startsWith(aId) || aTitle === target;
+    });
+
     if (startIndex === -1) return albums;
     return [...albums.slice(startIndex), ...albums.slice(0, startIndex)];
   }, [albums, albumId]);
