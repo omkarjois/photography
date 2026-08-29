@@ -25,7 +25,8 @@ import {
   Sparkles, 
   Lock, 
   GripVertical,
-  Play
+  Play,
+  Images
 } from 'lucide-react';
 
 export default function Dashboard() {
@@ -158,6 +159,7 @@ export default function Dashboard() {
   const [vInstagramUrl, setVInstagramUrl] = useState('');
   const [vThumbnail, setVThumbnail] = useState('');
   const [vThumbnailUploading, setVThumbnailUploading] = useState(false);
+  const [vThumbnailProgress, setVThumbnailProgress] = useState(null);
   const [vThumbnailUploadError, setVThumbnailUploadError] = useState('');
   const [vGenre, setVGenre] = useState('');
   const [vYear, setVYear] = useState('');
@@ -173,13 +175,19 @@ export default function Dashboard() {
   const [coverImage, setCoverImage] = useState('');
   const [photos, setPhotos] = useState([]);
 
-  // Form local status
+  // Form local status & progress tracking
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [coverUploading, setCoverUploading] = useState(false);
-  const [photoUploadingIndex, setPhotoUploadingIndex] = useState(null);
+  const [coverProgress, setCoverProgress] = useState(null);
   const [coverUploadError, setCoverUploadError] = useState('');
+  
+  const [photoUploadingIndex, setPhotoUploadingIndex] = useState(null);
+  const [photoProgress, setPhotoProgress] = useState({});
   const [photoUploadErrors, setPhotoUploadErrors] = useState({});
+  
+  const [batchUploading, setBatchUploading] = useState(false);
+  const [batchProgress, setBatchProgress] = useState(null);
 
   const handleLogout = () => {
     soundFx.playClick();
@@ -199,6 +207,12 @@ export default function Dashboard() {
     setCoverImage('');
     setPhotos([]);
     setFormError('');
+    setCoverProgress(null);
+    setCoverUploadError('');
+    setPhotoProgress({});
+    setPhotoUploadErrors({});
+    setBatchUploading(false);
+    setBatchProgress(null);
     setIsEditing(true);
   };
 
@@ -213,6 +227,12 @@ export default function Dashboard() {
     setCoverImage(album.image || '');
     setPhotos(album.photos ? JSON.parse(JSON.stringify(album.photos)) : []);
     setFormError('');
+    setCoverProgress(null);
+    setCoverUploadError('');
+    setPhotoProgress({});
+    setPhotoUploadErrors({});
+    setBatchUploading(false);
+    setBatchProgress(null);
     setIsEditing(true);
   };
 
@@ -231,29 +251,39 @@ export default function Dashboard() {
     return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   };
 
-  // Upload cover image
+  // Upload cover image with progress
   const handleCoverUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     setCoverUploading(true);
     setCoverUploadError('');
+    setCoverProgress({ stage: 'compressing', percent: 0, originalSize: file.size, compressedSize: 0 });
+    
     try {
       const albumId = getAlbumId();
-      const uploadUrl = await uploadImage(file, `albums/${albumId}`, 'cover');
+      const uploadUrl = await uploadImage(
+        file, 
+        `albums/${albumId}`, 
+        'cover',
+        (prog) => setCoverProgress(prog)
+      );
       setCoverImage(uploadUrl);
     } catch (err) {
-      console.error(err);
+      console.error("Cover image upload error:", err);
       setCoverUploadError('Upload failed: ' + (err.message || err.toString()));
     } finally {
       setCoverUploading(false);
+      setCoverProgress(null);
     }
   };
 
-  // Upload individual story photo
+  // Upload individual story photo with progress
   const handlePhotoUpload = async (e, index) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     setPhotoUploadingIndex(index);
     setPhotoUploadErrors(prev => {
@@ -261,22 +291,146 @@ export default function Dashboard() {
       delete next[index];
       return next;
     });
+    setPhotoProgress(prev => ({
+      ...prev,
+      [index]: { stage: 'compressing', percent: 0, originalSize: file.size, compressedSize: 0 }
+    }));
+
     try {
       const albumId = getAlbumId();
-      const photoId = getPhotoId(photos[index] || { name: '' }, index);
-      const uploadUrl = await uploadImage(file, `albums/${albumId}/photos`, photoId);
-      const updatedPhotos = [...photos];
-      updatedPhotos[index].url = uploadUrl;
-      setPhotos(updatedPhotos);
+      const currentPhoto = photos[index] || { name: '' };
+      const photoId = getPhotoId(currentPhoto, index);
+      const uploadUrl = await uploadImage(
+        file, 
+        `albums/${albumId}/photos`, 
+        photoId,
+        (prog) => {
+          setPhotoProgress(prev => ({
+            ...prev,
+            [index]: prog
+          }));
+        }
+      );
+
+      setPhotos(prev => {
+        const updated = [...prev];
+        if (updated[index]) {
+          const defaultName = !updated[index].name?.trim() 
+            ? file.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, ' ').trim()
+            : updated[index].name;
+          updated[index] = {
+            ...updated[index],
+            name: defaultName,
+            url: uploadUrl
+          };
+        }
+        return updated;
+      });
     } catch (err) {
-      console.error(err);
+      console.error(`Photo #${index + 1} upload error:`, err);
       setPhotoUploadErrors(prev => ({
         ...prev,
         [index]: 'Upload failed: ' + (err.message || err.toString())
       }));
     } finally {
       setPhotoUploadingIndex(null);
+      setPhotoProgress(prev => {
+        const next = { ...prev };
+        delete next[index];
+        return next;
+      });
     }
+  };
+
+  // Batch / Multi-photo upload handler
+  const handleBatchPhotoUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    e.target.value = '';
+
+    soundFx.playClick();
+    setBatchUploading(true);
+    setBatchProgress({ current: 0, total: files.length, overallPercent: 0, activeFilename: '' });
+
+    const albumId = getAlbumId();
+    const startIndex = photos.length;
+    
+    // Create new photo placeholders immediately
+    const newPhotoPlaceholders = files.map((file, i) => {
+      const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, ' ').trim();
+      return {
+        name: cleanName || `photo #${startIndex + i + 1}`,
+        url: '',
+        description: ''
+      };
+    });
+
+    setPhotos(prev => [...prev, ...newPhotoPlaceholders]);
+
+    // Sequentially compress and upload files with live progress
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const targetIndex = startIndex + i;
+      const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+      const photoId = `p${targetIndex + 1}-${cleanName || 'photo'}-${Date.now().toString(36)}`;
+      
+      setBatchProgress({
+        current: i + 1,
+        total: files.length,
+        overallPercent: Math.round((i / files.length) * 100),
+        activeFilename: file.name
+      });
+
+      setPhotoUploadingIndex(targetIndex);
+      setPhotoProgress(prev => ({
+        ...prev,
+        [targetIndex]: { stage: 'compressing', percent: 0, originalSize: file.size, compressedSize: 0 }
+      }));
+
+      try {
+        const uploadUrl = await uploadImage(
+          file,
+          `albums/${albumId}/photos`,
+          photoId,
+          (prog) => {
+            setPhotoProgress(prev => ({
+              ...prev,
+              [targetIndex]: prog
+            }));
+            const itemFraction = (prog.percent || 0) / 100;
+            const overall = Math.round(((i + itemFraction) / files.length) * 100);
+            setBatchProgress(prev => prev ? ({ ...prev, overallPercent: overall }) : null);
+          }
+        );
+
+        setPhotos(prev => {
+          const updated = [...prev];
+          if (updated[targetIndex]) {
+            updated[targetIndex] = {
+              ...updated[targetIndex],
+              url: uploadUrl
+            };
+          }
+          return updated;
+        });
+      } catch (err) {
+        console.error(`Batch upload failed for ${file.name}:`, err);
+        setPhotoUploadErrors(prev => ({
+          ...prev,
+          [targetIndex]: 'Upload failed: ' + (err.message || err.toString())
+        }));
+      } finally {
+        setPhotoProgress(prev => {
+          const next = { ...prev };
+          delete next[targetIndex];
+          return next;
+        });
+      }
+    }
+
+    setPhotoUploadingIndex(null);
+    setBatchUploading(false);
+    setBatchProgress(null);
   };
 
   const handleAddPhoto = () => {
@@ -307,6 +461,7 @@ export default function Dashboard() {
     newPhotos[targetIndex] = temp;
     setPhotos(newPhotos);
   };
+
 
   // Album Save Action
   const handleSaveAlbum = async (e) => {
@@ -436,18 +591,26 @@ export default function Dashboard() {
   const handleCustomThumbnailUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
 
     setVThumbnailUploading(true);
     setVThumbnailUploadError('');
+    setVThumbnailProgress({ stage: 'compressing', percent: 0, originalSize: file.size, compressedSize: 0 });
     try {
       const vidSlug = (vTitle || 'film').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
-      const uploadUrl = await uploadImage(file, `videos/${vidSlug}`, 'custom-thumb');
+      const uploadUrl = await uploadImage(
+        file, 
+        `videos/${vidSlug}`, 
+        'custom-thumb',
+        (prog) => setVThumbnailProgress(prog)
+      );
       setVThumbnail(uploadUrl);
     } catch (err) {
       console.error(err);
       setVThumbnailUploadError('Thumbnail upload failed: ' + (err.message || err.toString()));
     } finally {
       setVThumbnailUploading(false);
+      setVThumbnailProgress(null);
     }
   };
 
@@ -1020,14 +1183,40 @@ export default function Dashboard() {
                   {/* Right Thumbnail & Upload Details */}
                   <div className="space-y-6">
                     <div>
-                      <label className="block text-xs font-semibold lowercase text-white/50 mb-2">preview thumbnail</label>
-                      <div className="w-full aspect-[16/10] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3">
+                      <div className="flex justify-between items-center mb-2">
+                        <label className="block text-xs font-semibold lowercase text-white/50">preview thumbnail</label>
+                        {vThumbnailProgress && (
+                          <span className="text-[11px] font-medium text-emerald-400 flex items-center gap-1.5 animate-pulse lowercase">
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            {vThumbnailProgress.stage === 'compressing' ? 'compressing...' : `uploading ${vThumbnailProgress.percent}%`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="w-full aspect-[16/10] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3 border border-white/5">
                         {vThumbnail ? (
                           <img src={vThumbnail} alt="Preview" className="w-full h-full object-cover" />
                         ) : (
                           <div className="text-center p-4 text-white/20">
                             <Video className="w-8 h-8 mx-auto mb-2" />
                             <span className="text-xs lowercase">custom thumbnail</span>
+                          </div>
+                        )}
+
+                        {/* Live Upload Progress Overlay on Thumbnail */}
+                        {vThumbnailUploading && (
+                          <div className="absolute inset-0 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center z-10">
+                            <RefreshCw className="w-5 h-5 animate-spin text-emerald-400 mb-2" />
+                            <p className="text-xs font-semibold lowercase text-white mb-1">
+                              {vThumbnailProgress?.stage === 'compressing' 
+                                ? 'optimizing thumbnail...' 
+                                : `uploading (${vThumbnailProgress?.percent || 0}%)`}
+                            </p>
+                            <div className="w-full max-w-[140px] bg-white/10 h-1.5 rounded-full overflow-hidden">
+                              <div 
+                                className="bg-gradient-to-r from-emerald-500 to-teal-300 h-full transition-all duration-200"
+                                style={{ width: `${vThumbnailProgress?.percent || (vThumbnailProgress?.stage === 'compressing' ? 30 : 0)}%` }}
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1051,9 +1240,25 @@ export default function Dashboard() {
                           htmlFor="custom-thumb-upload"
                           className="w-full bg-white/[0.05] hover:bg-white/[0.1] py-2.5 rounded-xl text-xs font-semibold lowercase flex items-center justify-center gap-2 transition-all cursor-pointer"
                         >
-                          {vThumbnailUploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <UploadIcon className="w-3.5 h-3.5" />}
-                          upload thumbnail image
+                          {vThumbnailUploading ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                              <span className="text-emerald-400">
+                                {vThumbnailProgress?.stage === 'compressing' ? 'compressing...' : `uploading ${vThumbnailProgress?.percent || 0}%`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <UploadIcon className="w-3.5 h-3.5" />
+                              <span>upload thumbnail image</span>
+                            </>
+                          )}
                         </label>
+                        {vThumbnailUploadError && (
+                          <div className="p-2.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300">
+                            {vThumbnailUploadError}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1378,14 +1583,46 @@ export default function Dashboard() {
                   {/* Cover Image Selection */}
                   <div className="space-y-6">
                     <div>
-                      <label className="block text-xs font-semibold lowercase text-white/50 mb-2">cover image</label>
-                      <div className="w-full aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3">
+                      <div className="flex justify-between items-center mb-2">
+                        <label className="block text-xs font-semibold lowercase text-white/50">cover image</label>
+                        {coverProgress && (
+                          <span className="text-[11px] font-medium text-emerald-400 flex items-center gap-1.5 animate-pulse lowercase">
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            {coverProgress.stage === 'compressing' ? 'optimizing...' : `uploading ${coverProgress.percent}%`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="w-full aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden flex items-center justify-center relative mb-3 border border-white/5 group">
                         {coverImage ? (
                           <img src={coverImage} alt="Cover Preview" className="w-full h-full object-cover" />
                         ) : (
                           <div className="text-center p-4 text-white/20">
                             <FileImage className="w-8 h-8 mx-auto mb-2" />
                             <span className="text-xs lowercase">cover image</span>
+                          </div>
+                        )}
+
+                        {/* Live Upload Progress Overlay on Cover */}
+                        {coverUploading && (
+                          <div className="absolute inset-0 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-10">
+                            <RefreshCw className="w-6 h-6 animate-spin text-emerald-400 mb-3" />
+                            <p className="text-xs font-semibold lowercase text-white mb-1">
+                              {coverProgress?.stage === 'compressing' 
+                                ? 'optimizing image...' 
+                                : `uploading to cloud (${coverProgress?.percent || 0}%)`}
+                            </p>
+                            {coverProgress?.totalBytes > 0 && (
+                              <p className="text-[10px] text-white/50 font-mono mb-3">
+                                {formatBytes(coverProgress.bytesTransferred || 0)} / {formatBytes(coverProgress.totalBytes)}
+                              </p>
+                            )}
+                            <div className="w-full max-w-[180px] bg-white/10 h-1.5 rounded-full overflow-hidden">
+                              <div 
+                                className="bg-gradient-to-r from-emerald-500 to-teal-300 h-full transition-all duration-200 rounded-full"
+                                style={{ width: `${coverProgress?.percent || (coverProgress?.stage === 'compressing' ? 30 : 0)}%` }}
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1404,31 +1641,109 @@ export default function Dashboard() {
                           id="cover-upload-file"
                           onChange={handleCoverUpload}
                           className="hidden"
+                          disabled={coverUploading}
                         />
                         <label
                           htmlFor="cover-upload-file"
                           className="w-full bg-white/[0.05] hover:bg-white/[0.1] py-2.5 rounded-xl text-xs font-semibold lowercase flex items-center justify-center gap-2 transition-all cursor-pointer"
                         >
-                          {coverUploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <UploadIcon className="w-3.5 h-3.5" />}
-                          upload cover image
+                          {coverUploading ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                              <span className="text-emerald-400">
+                                {coverProgress?.stage === 'compressing' ? 'compressing...' : `uploading ${coverProgress?.percent || 0}%`}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <UploadIcon className="w-3.5 h-3.5" />
+                              <span>upload cover image</span>
+                            </>
+                          )}
                         </label>
                       </div>
+
+                      {coverUploadError && (
+                        <div className="mt-2 p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-300 flex items-start justify-between gap-2">
+                          <span>{coverUploadError}</span>
+                          <button 
+                            type="button" 
+                            onClick={() => setCoverUploadError('')}
+                            className="text-rose-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 {/* Photos Sequence Form (No Borders) */}
                 <div className="pt-6 space-y-6">
-                  <div className="flex justify-between items-center">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <span className="text-xs font-semibold lowercase text-white/40 block">curated sequence</span>
                       <h3 className="text-xl font-medium tracking-tight text-white lowercase">photographs in story ({photos.length})</h3>
                     </div>
+
+                    {/* Batch / Multi-photo upload button in header */}
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        id="batch-photo-upload"
+                        onChange={handleBatchPhotoUpload}
+                        className="hidden"
+                        disabled={batchUploading}
+                      />
+                      <label
+                        htmlFor="batch-photo-upload"
+                        className={`px-4 py-2.5 rounded-full text-xs font-semibold lowercase flex items-center gap-2 transition-all cursor-pointer shadow-md ${
+                          batchUploading 
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' 
+                            : 'bg-white/10 hover:bg-white/20 text-white hover:scale-105 active:scale-95'
+                        }`}
+                      >
+                        {batchUploading ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                            <span>uploading batch ({batchProgress?.current || 0}/{batchProgress?.total || 0})...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Images className="w-3.5 h-3.5" />
+                            <span>upload multiple photos</span>
+                          </>
+                        )}
+                      </label>
+                    </div>
                   </div>
+
+                  {/* Batch Upload Progress Banner */}
+                  {batchUploading && batchProgress && (
+                    <div className="p-4 bg-emerald-500/[0.07] border border-emerald-500/20 rounded-2xl space-y-2.5 shadow-lg">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-semibold text-emerald-300 lowercase flex items-center gap-2">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                          uploading photo {batchProgress.current} of {batchProgress.total}: 
+                          <span className="text-white font-normal truncate max-w-[200px] sm:max-w-xs">{batchProgress.activeFilename}</span>
+                        </span>
+                        <span className="font-mono text-emerald-400 font-semibold">{batchProgress.overallPercent}%</span>
+                      </div>
+                      <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
+                        <div 
+                          className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-300 rounded-full"
+                          style={{ width: `${batchProgress.overallPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {photos.length === 0 ? (
                     <div className="py-16 bg-white/[0.02] rounded-3xl text-center text-sm font-medium text-white/30 lowercase">
-                      no photographs added to this story yet.
+                      no photographs added to this story yet. click "upload multiple photos" or "add photograph" below.
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1474,13 +1789,34 @@ export default function Dashboard() {
 
                           {/* Photo Thumbnail */}
                           <div className="w-full sm:w-36 flex flex-col justify-between shrink-0">
-                            <div className="aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden relative">
+                            <div className="aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden relative border border-white/5">
                               {photo.url ? (
                                 <img src={photo.url} alt="Photo preview" className="w-full h-full object-cover" />
                               ) : (
                                 <div className="w-full h-full flex flex-col justify-center items-center text-center p-2 text-white/20">
                                   <FileImage className="w-6 h-6 mb-1" />
                                   <span className="text-[9px] lowercase">photo #{idx + 1}</span>
+                                </div>
+                              )}
+
+                              {/* Live Upload Progress Overlay on Photo */}
+                              {photoProgress[idx] && (
+                                <div className="absolute inset-0 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-2 text-center z-10">
+                                  <RefreshCw className="w-4 h-4 animate-spin text-emerald-400 mb-1" />
+                                  <span className="text-[10px] font-semibold text-white lowercase">
+                                    {photoProgress[idx].stage === 'compressing' ? 'optimizing...' : `${photoProgress[idx].percent}%`}
+                                  </span>
+                                  {photoProgress[idx].totalBytes > 0 && (
+                                    <span className="text-[8px] text-white/50 font-mono">
+                                      {formatBytes(photoProgress[idx].bytesTransferred || 0)}
+                                    </span>
+                                  )}
+                                  <div className="w-4/5 bg-white/20 h-1 rounded-full overflow-hidden mt-1.5">
+                                    <div 
+                                      className="bg-gradient-to-r from-emerald-400 to-teal-300 h-full transition-all duration-200"
+                                      style={{ width: `${photoProgress[idx].percent || (photoProgress[idx].stage === 'compressing' ? 25 : 0)}%` }}
+                                    />
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1499,14 +1835,43 @@ export default function Dashboard() {
                                 id={`photo-file-upload-${idx}`}
                                 onChange={(e) => handlePhotoUpload(e, idx)}
                                 className="hidden"
+                                disabled={photoUploadingIndex === idx || batchUploading}
                               />
                               <label
                                 htmlFor={`photo-file-upload-${idx}`}
                                 className="w-full bg-white/[0.05] hover:bg-white/[0.1] py-2 rounded-xl text-[11px] font-semibold lowercase flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                               >
-                                {photoUploadingIndex === idx ? <RefreshCw className="w-3 h-3 animate-spin" /> : <UploadIcon className="w-3 h-3" />}
-                                upload file
+                                {photoUploadingIndex === idx ? (
+                                  <>
+                                    <RefreshCw className="w-3 h-3 animate-spin text-emerald-400" />
+                                    <span className="text-emerald-400">
+                                      {photoProgress[idx]?.stage === 'compressing' ? 'compressing...' : `uploading ${photoProgress[idx]?.percent || 0}%`}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UploadIcon className="w-3 h-3" />
+                                    <span>upload file</span>
+                                  </>
+                                )}
                               </label>
+
+                              {photoUploadErrors[idx] && (
+                                <div className="p-2 bg-rose-500/10 border border-rose-500/20 rounded-xl text-[10px] text-rose-300 flex items-start justify-between gap-1">
+                                  <span>{photoUploadErrors[idx]}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPhotoUploadErrors(prev => {
+                                      const next = { ...prev };
+                                      delete next[idx];
+                                      return next;
+                                    })}
+                                    className="text-rose-400 hover:text-white"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -1579,14 +1944,20 @@ export default function Dashboard() {
                   )}
 
                   {/* Add Photograph Button at Bottom */}
-                  <div>
+                  <div className="flex flex-col sm:flex-row gap-3">
                     <button
                       type="button"
                       onClick={handleAddPhoto}
-                      className="w-full py-5 bg-white/[0.04] hover:bg-white/[0.08] rounded-3xl text-sm font-semibold lowercase text-white/80 hover:text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg"
+                      className="flex-1 py-4 bg-white/[0.04] hover:bg-white/[0.08] rounded-2xl text-sm font-semibold lowercase text-white/80 hover:text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg"
                     >
                       <Plus className="w-4 h-4 text-white" /> add photograph
                     </button>
+                    <label
+                      htmlFor="batch-photo-upload"
+                      className="flex-1 py-4 bg-white/[0.04] hover:bg-white/[0.08] rounded-2xl text-sm font-semibold lowercase text-white/80 hover:text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg border border-dashed border-white/10 hover:border-white/20"
+                    >
+                      <Images className="w-4 h-4 text-white/60" /> batch upload multiple files
+                    </label>
                   </div>
                 </div>
 
@@ -1607,7 +1978,7 @@ export default function Dashboard() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSaving || coverUploading || photoUploadingIndex !== null}
+                    disabled={isSaving || coverUploading || photoUploadingIndex !== null || batchUploading}
                     className="px-8 h-11 rounded-full bg-white text-black font-semibold text-xs sm:text-sm lowercase tracking-tight hover:bg-white/90 active:scale-95 shadow-xl flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                   >
                     {isSaving ? <RefreshCw className="w-4 h-4 animate-spin text-black" /> : <Check className="w-4 h-4 text-black" />}

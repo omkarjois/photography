@@ -1,5 +1,6 @@
 import { ref, uploadBytes, uploadBytesResumable, getDownloadURL, listAll, getMetadata, deleteObject } from 'firebase/storage';
 import { storage } from './firebase';
+import { compressAndResizeImage } from '../utils/imageCompressor';
 import { compressVideoTo720p } from '../utils/videoCompressor';
 
 // Synchronous Base64 data URL to Blob helper
@@ -19,25 +20,109 @@ export const dataURItoBlob = (dataURI) => {
   }
 };
 
-// Compress and process images uploaded by the admin dashboard to Firebase Storage
-export const uploadImage = async (file, folderPath, fileName) => {
+/**
+ * Compress and upload an image to Firebase Storage with granular progress reporting
+ * 
+ * @param {File} file - Original image file
+ * @param {string} folderPath - e.g. 'albums/ladakh-2026'
+ * @param {string} fileName - e.g. 'cover' or 'photo-1'
+ * @param {Function} onProgress - Callback for UI progress updates { stage, percent, bytesTransferred, totalBytes, originalSize, compressedSize }
+ * @returns {Promise<string>} - Firebase Storage download URL
+ */
+export const uploadImage = async (file, folderPath, fileName, onProgress = null) => {
   try {
-    // 1. Compress image to web format (max width 1200px, quality 0.75)
-    const compressedBase64 = await compressAndResizeImage(file);
+    const originalSize = file.size || 0;
+    if (typeof onProgress === 'function') {
+      onProgress({ 
+        stage: 'compressing', 
+        percent: 0, 
+        originalSize, 
+        compressedSize: 0, 
+        bytesTransferred: 0,
+        totalBytes: originalSize
+      });
+    }
+
+    // 1. Compress image to web format (max width 2560px for razor sharpness, quality 0.88)
+    const compressedBase64 = await compressAndResizeImage(file, 2560, 0.88);
     
     // 2. Convert base64 dataUrl back to a binary Blob synchronously
     const blob = dataURItoBlob(compressedBase64);
+    const compressedSize = blob.size;
+
+    if (typeof onProgress === 'function') {
+      onProgress({ 
+        stage: 'uploading', 
+        percent: 0, 
+        originalSize, 
+        compressedSize, 
+        bytesTransferred: 0,
+        totalBytes: compressedSize
+      });
+    }
     
     // 3. Define storage filename path using provided parameters
-    const fileExtension = file.name.split('.').pop() || 'jpg';
-    const storagePath = `${folderPath}/${fileName}.${fileExtension}`;
+    const fileExtension = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const finalExt = ['jpg', 'jpeg', 'png', 'webp', 'avif'].includes(fileExtension) ? fileExtension : 'jpg';
+    const storagePath = `${folderPath}/${fileName}.${finalExt}`;
     
-    // 4. Create storage reference and upload bytes
+    // 4. Create storage reference and upload bytes with resumable progress tracking
     const storageRef = ref(storage, storagePath);
-    await uploadBytes(storageRef, blob);
-    
-    // 5. Get public download URL
-    return await getDownloadURL(storageRef);
+    const metadata = {
+      contentType: blob.type || 'image/jpeg',
+      customMetadata: {
+        originalName: file.name,
+        originalSize: String(originalSize),
+        compressedSize: String(compressedSize),
+        uploadedAt: new Date().toISOString()
+      }
+    };
+
+    const uploadTask = uploadBytesResumable(storageRef, blob, metadata);
+
+    const downloadUrl = await new Promise((resolve, reject) => {
+      uploadTask.on(
+        'state_changed',
+        (snapshot) => {
+          const progressPercent = snapshot.totalBytes > 0 
+            ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100) 
+            : 0;
+
+          if (typeof onProgress === 'function') {
+            onProgress({
+              stage: 'uploading',
+              percent: progressPercent,
+              bytesTransferred: snapshot.bytesTransferred,
+              totalBytes: snapshot.totalBytes,
+              originalSize,
+              compressedSize
+            });
+          }
+        },
+        (error) => reject(error),
+        async () => {
+          try {
+            const url = await getDownloadURL(uploadTask.snapshot.ref);
+            resolve(url);
+          } catch (err) {
+            reject(err);
+          }
+        }
+      );
+    });
+
+    if (typeof onProgress === 'function') {
+      onProgress({
+        stage: 'done',
+        percent: 100,
+        originalSize,
+        compressedSize,
+        bytesTransferred: compressedSize,
+        totalBytes: compressedSize
+      });
+    }
+
+    return downloadUrl;
   } catch (error) {
     console.error("Storage upload helper error:", error);
     throw error;

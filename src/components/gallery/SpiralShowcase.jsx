@@ -354,9 +354,9 @@ function CurvedPlaneMesh({
     return createCurvedCardGeometries(w, h, scaleFactor, 0.068 * scaleFactor);
   }, [scaleFactor]);
 
-  // Increase turns to expand horizontal angular spacing between adjacent cards
-  const turns = 5.2;
-  const radius = (isMobile ? 1.95 : isTablet ? 2.50 : 2.92) * (isMobile && size.width < 380 ? 0.9 : 1);
+  // Balanced turns and radius for optimal horizontal spacing between images
+  const turns = 5.9;
+  const radius = (isMobile ? 2.15 : isTablet ? 2.70 : 3.20) * (isMobile && size.width < 380 ? 0.9 : 1);
   const spacing = isMobile ? 0.38 : isTablet ? 0.44 : 0.48;
   const count = total > 0 ? total : 1;
   const anglePerItem = (turns * Math.PI * 2) / count;
@@ -828,7 +828,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
       {/* R3F WebGL Canvas with transparent background */}
       <div className="w-full h-full cursor-grab active:cursor-grabbing">
         <Canvas
-          camera={{ position: [0, 0, 7.8], fov: 44 }}
+          camera={{ position: [0, 0, 8.1], fov: 44 }}
           gl={{ antialias: true, alpha: true }}
         >
           <RenderController />
