@@ -30,9 +30,9 @@ const ImagePanel = React.memo(function ImagePanel({ photo, i, totalPanels, scrol
   const start = Math.max(0, (i - 1) / trackRange);
   const end = Math.min(1, (i + 1) / trackRange);
 
-  // Subtle parallax effect: ["1vw", "0vw"] for vertical images and ["1vw", "-8vw"] for horizontal images
-  const verticalTextX = useTransform(scrollYProgress, [start, end], ["1vw", "0vw"]);
-  const horizontalTextX = useTransform(scrollYProgress, [start, end], ["1vw", "-8vw"]);
+  // Subtle parallax effect: ["0vw", "1vw"] for vertical images and ["0vw", "3vw"] for horizontal images
+  const verticalTextX = useTransform(scrollYProgress, [start, end], ["0vw", "1vw"]);
+  const horizontalTextX = useTransform(scrollYProgress, [start, end], ["0vw", "3vw"]);
   const textX = isVertical ? verticalTextX : horizontalTextX;
 
   return (
@@ -59,24 +59,24 @@ const ImagePanel = React.memo(function ImagePanel({ photo, i, totalPanels, scrol
         {/* Lightweight GPU-accelerated Parallax Text Overlay */}
         <motion.div
           style={{ x: textX }}
-          className="absolute bottom-6 md:bottom-10 right-6 md:right-10 z-10 max-w-md text-right pointer-events-none"
+          className="absolute bottom-6 md:bottom-10 left-6 md:left-10 z-10 max-w-md text-left pointer-events-none"
         >
           <motion.h2
-            initial={{ opacity: 0, x: 20 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, y: 10 }}
+            whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            className="text-2xl md:text-3xl font-medium tracking-tight lowercase text-white mb-2 drop-shadow-md"
+            className="text-2xl md:text-3xl font-medium tracking-tight lowercase text-white mb-2 drop-shadow-md text-left"
           >
             {photo.name || 'Wilderness'}
           </motion.h2>
           {photo.description && (
             <motion.p
-              initial={{ opacity: 0, x: 15 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 10 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className="text-sm md:text-base font-normal tracking-tight lowercase text-white/80 drop-shadow-md leading-tight"
+              className="text-sm md:text-base font-normal tracking-tight lowercase text-white/80 drop-shadow-md leading-tight text-left"
             >
               {photo.description}
             </motion.p>
