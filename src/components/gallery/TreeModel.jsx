@@ -1,7 +1,5 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
 
 /**
  * Easily adjustable tree placement parameters.
@@ -16,29 +14,18 @@ export const TREE_CONFIG = {
 
   // Overall scale (can be a uniform number or [x, y, z])
   scale: 3.5,
-
-  // Speed and direction of Y-axis rotation per scroll unit (in radians)
-  rotationSpeedY: 0,
-
-  // Slower vertical travel ratio so the tree ascends and descends gracefully
-  verticalScrollFactor: 0.12,
 };
 
 /**
  * Dedicated TreeModel component loaded from /public/3d_models/tree.glb
- * Moves vertically up/down and rotates around the Y-axis in sync with the spiral scroll
+ * Statically grounded and motionless in the center of the helix
  */
 export default function TreeModel({
   position = TREE_CONFIG.position,
   rotation = TREE_CONFIG.rotation,
   scale = TREE_CONFIG.scale,
-  scrollPosRef,
-  spacing = 0.50,
-  rotationSpeedY = TREE_CONFIG.rotationSpeedY ?? -0.10,
-  verticalScrollFactor = TREE_CONFIG.verticalScrollFactor ?? 0.12,
   ...props
 }) {
-  const groupRef = useRef();
   const { scene } = useGLTF('/3d_models/tree.glb');
 
   // Convert rotation angles from DEGREES to RADIANS for Three.js
@@ -76,33 +63,8 @@ export default function TreeModel({
   const baseRotY = rotationInRadians[1];
   const baseRotZ = rotationInRadians[2];
 
-  // Move the tree up/down and rotate around Y-axis in sync with the spiral scroll position
-  useFrame((_, delta) => {
-    if (!groupRef.current) return;
-    if (scrollPosRef) {
-      const currentScroll = scrollPosRef.current || 0;
-
-      // Slower vertical travel ratio so the tree ascends and descends very subtly
-      const targetY = baseY + currentScroll * spacing * verticalScrollFactor;
-      groupRef.current.position.y = THREE.MathUtils.lerp(
-        groupRef.current.position.y,
-        targetY,
-        Math.min(1, delta * 6)
-      );
-
-      // Smoothly rotate the tree on the Y axis as user scrolls up and down
-      const targetRotY = baseRotY + currentScroll * rotationSpeedY;
-      groupRef.current.rotation.y = THREE.MathUtils.lerp(
-        groupRef.current.rotation.y,
-        targetRotY,
-        Math.min(1, delta * 6)
-      );
-    }
-  });
-
   return (
     <group
-      ref={groupRef}
       position={[posX, baseY, posZ]}
       rotation={[baseRotX, baseRotY, baseRotZ]}
       scale={uniformScale}

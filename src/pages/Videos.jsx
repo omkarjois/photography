@@ -1,15 +1,16 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ExternalLink } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useGallery } from '../context/useGallery';
 import { extractYoutubeId } from '../services/portfolioService';
 import { soundFx } from '../utils/audioEffects';
+import { preloadAllVideosInParallel, globalVideoBlobCache } from '../utils/videoPreloader';
 import MasonryFilmsGrid from '../components/gallery/MasonryFilmsGrid';
 import SEO from '../components/common/SEO';
 
 export default function Videos() {
-  const { videos, loading } = useGallery();
+  const { videos } = useGallery();
   const [selectedVideo, setSelectedVideo] = useState(null);
 
   const filmData = useMemo(() => {
@@ -21,6 +22,13 @@ export default function Videos() {
     }));
   }, [videos]);
 
+  // Preload all videos in parallel immediately when the Films page loads
+  useEffect(() => {
+    if (filmData && filmData.length > 0) {
+      preloadAllVideosInParallel(filmData);
+    }
+  }, [filmData]);
+
   const handleSelectVideo = (video) => {
     soundFx.playClick();
     const hasVideoUrl = !!video.videoUrl && video.videoUrl.trim() !== '';
@@ -28,7 +36,8 @@ export default function Videos() {
     const hasYoutube = !!video.youtubeUrl && extractYoutubeId(video.youtubeUrl) !== '';
 
     if (hasVideoUrl) {
-      setSelectedVideo({ ...video, isDirectVideo: true, videoSrc: video.videoUrl });
+      const cachedSrc = globalVideoBlobCache.get(video.videoUrl) || video.videoUrl;
+      setSelectedVideo({ ...video, isDirectVideo: true, videoSrc: cachedSrc });
       return;
     }
 

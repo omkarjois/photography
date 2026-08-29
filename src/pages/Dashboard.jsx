@@ -884,10 +884,9 @@ export default function Dashboard() {
                 messages.map((msg) => (
                   <motion.div 
                     key={msg.id} 
-                    layout
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="p-6 sm:p-8 bg-white/[0.03] hover:bg-white/[0.05] rounded-3xl backdrop-blur-xl transition-all duration-300 space-y-4 shadow-xl"
+                    className="p-6 sm:p-8 bg-white/[0.03] hover:bg-white/[0.05] rounded-3xl border border-white/[0.04] transition-colors duration-300 space-y-4 shadow-xl"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -962,24 +961,21 @@ export default function Dashboard() {
                       : (vid.thumbnail && !vid.thumbnail.includes('dQw4w9WgXcQ') ? vid.thumbnail : '');
 
                     return (
-                      <motion.div 
+                      <div 
                         key={vid.id} 
-                        layout
-                        draggable={true}
-                        onDragStart={(e) => {
-                          isDraggingRef.current = true;
-                          setDraggedVideoIndex(idx);
-                          e.dataTransfer.effectAllowed = 'move';
-                        }}
                         onDragOver={(e) => {
                           e.preventDefault();
                           e.dataTransfer.dropEffect = 'move';
                         }}
-                        onDragEnter={() => setDragOverVideoIndex(idx)}
-                        onDragEnd={() => {
-                          setTimeout(() => { isDraggingRef.current = false; }, 60);
-                          setDraggedVideoIndex(null);
-                          setDragOverVideoIndex(null);
+                        onDragEnter={() => {
+                          if (draggedVideoIndex !== null && draggedVideoIndex !== idx) {
+                            setDragOverVideoIndex(idx);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget)) {
+                            setDragOverVideoIndex(null);
+                          }
                         }}
                         onDrop={(e) => {
                           e.preventDefault();
@@ -990,12 +986,12 @@ export default function Dashboard() {
                             handleEditVideoClick(vid);
                           }
                         }}
-                        className={`group relative rounded-3xl p-4 sm:p-5 backdrop-blur-2xl transition-all duration-300 flex flex-col justify-between cursor-pointer shadow-2xl ${
+                        className={`group relative rounded-3xl p-4 sm:p-5 transition-all duration-300 flex flex-col justify-between cursor-pointer shadow-2xl border ${
                           draggedVideoIndex === idx 
-                            ? 'opacity-25 scale-95 bg-white/[0.02]' 
+                            ? 'opacity-25 scale-95 bg-white/[0.02] border-white/[0.02]' 
                             : dragOverVideoIndex === idx 
-                            ? 'bg-white/[0.12] -translate-y-2 shadow-[0_20px_40px_rgba(255,255,255,0.12)]' 
-                            : 'bg-white/[0.03] hover:bg-white/[0.07] hover:-translate-y-1.5'
+                            ? 'bg-white/[0.12] -translate-y-1.5 shadow-[0_20px_40px_rgba(255,255,255,0.12)] border-white/20' 
+                            : 'bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/10 hover:-translate-y-1 border-white/[0.04]'
                         }`}
                       >
                         <div>
@@ -1005,7 +1001,8 @@ export default function Dashboard() {
                               <img 
                                 src={thumb} 
                                 alt={vid.title} 
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" 
+                                draggable={false}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out select-none pointer-events-none" 
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-white/20 bg-black/60">
@@ -1014,13 +1011,24 @@ export default function Dashboard() {
                             )}
 
                             {/* Floating Top Drag Handle & Sequence Badge */}
-                            <div className="absolute top-3 left-3 flex items-center gap-2">
+                            <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
                               <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white/80 lowercase">
                                 #{String(idx + 1).padStart(2, '0')}
                               </span>
                             </div>
 
                             <div 
+                              draggable={true}
+                              onDragStart={(e) => {
+                                isDraggingRef.current = true;
+                                setDraggedVideoIndex(idx);
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
+                              onDragEnd={() => {
+                                setTimeout(() => { isDraggingRef.current = false; }, 60);
+                                setDraggedVideoIndex(null);
+                                setDragOverVideoIndex(null);
+                              }}
                               className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-white/40 group-hover:text-white cursor-grab active:cursor-grabbing hover:bg-black/90 transition-all"
                               title="Drag to reorder"
                               onClick={(e) => e.stopPropagation()}
@@ -1098,7 +1106,7 @@ export default function Dashboard() {
                             </button>
                           </div>
                         </div>
-                      </motion.div>
+                      </div>
                     );
                   })
                 )}
@@ -1380,24 +1388,21 @@ export default function Dashboard() {
                   </div>
                 ) : (
                   albums.map((album, idx) => (
-                    <motion.div 
+                    <div 
                       key={album.id} 
-                      layout
-                      draggable={true}
-                      onDragStart={(e) => {
-                        isDraggingRef.current = true;
-                        setDraggedAlbumIndex(idx);
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
                       onDragOver={(e) => {
                         e.preventDefault();
                         e.dataTransfer.dropEffect = 'move';
                       }}
-                      onDragEnter={() => setDragOverAlbumIndex(idx)}
-                      onDragEnd={() => {
-                        setTimeout(() => { isDraggingRef.current = false; }, 60);
-                        setDraggedAlbumIndex(null);
-                        setDragOverAlbumIndex(null);
+                      onDragEnter={() => {
+                        if (draggedAlbumIndex !== null && draggedAlbumIndex !== idx) {
+                          setDragOverAlbumIndex(idx);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget)) {
+                          setDragOverAlbumIndex(null);
+                        }
                       }}
                       onDrop={(e) => {
                         e.preventDefault();
@@ -1408,12 +1413,12 @@ export default function Dashboard() {
                           handleEditClick(album);
                         }
                       }}
-                      className={`group relative rounded-3xl p-4 sm:p-5 backdrop-blur-2xl transition-all duration-300 flex flex-col justify-between cursor-pointer shadow-2xl ${
+                      className={`group relative rounded-3xl p-4 sm:p-5 transition-all duration-300 flex flex-col justify-between cursor-pointer shadow-2xl border ${
                         draggedAlbumIndex === idx 
-                          ? 'opacity-25 scale-95 bg-white/[0.02]' 
+                          ? 'opacity-25 scale-95 bg-white/[0.02] border-white/[0.02]' 
                           : dragOverAlbumIndex === idx 
-                          ? 'bg-white/[0.12] -translate-y-2 shadow-[0_20px_40px_rgba(255,255,255,0.12)]' 
-                          : 'bg-white/[0.03] hover:bg-white/[0.07] hover:-translate-y-1.5'
+                          ? 'bg-white/[0.12] -translate-y-1.5 shadow-[0_20px_40px_rgba(255,255,255,0.12)] border-white/20' 
+                          : 'bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/10 hover:-translate-y-1 border-white/[0.04]'
                       }`}
                     >
                       <div>
@@ -1422,17 +1427,29 @@ export default function Dashboard() {
                           <img 
                             src={album.image} 
                             alt={album.title} 
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                            draggable={false}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out select-none pointer-events-none"
                           />
 
                           {/* Floating Top Drag Handle & Sequence Badge */}
-                          <div className="absolute top-3 left-3 flex items-center gap-2">
+                          <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
                             <span className="px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white/80 lowercase">
                               #{String(idx + 1).padStart(2, '0')}
                             </span>
                           </div>
 
                           <div 
+                            draggable={true}
+                            onDragStart={(e) => {
+                              isDraggingRef.current = true;
+                              setDraggedAlbumIndex(idx);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragEnd={() => {
+                              setTimeout(() => { isDraggingRef.current = false; }, 60);
+                              setDraggedAlbumIndex(null);
+                              setDragOverAlbumIndex(null);
+                            }}
                             className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-white/40 group-hover:text-white cursor-grab active:cursor-grabbing hover:bg-black/90 transition-all"
                             title="Drag to reorder"
                             onClick={(e) => e.stopPropagation()}
@@ -1498,7 +1515,7 @@ export default function Dashboard() {
                           </button>
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   ))
                 )}
               </div>
@@ -1750,36 +1767,45 @@ export default function Dashboard() {
                       {photos.map((photo, idx) => (
                         <div 
                           key={idx}
-                          draggable={true}
-                          onDragStart={(e) => {
-                            isDraggingRef.current = true;
-                            setDraggedPhotoIndex(idx);
-                            e.dataTransfer.effectAllowed = 'move';
-                          }}
                           onDragOver={(e) => {
                             e.preventDefault();
                             e.dataTransfer.dropEffect = 'move';
                           }}
-                          onDragEnter={() => setDragOverPhotoIndex(idx)}
-                          onDragEnd={() => {
-                            setTimeout(() => { isDraggingRef.current = false; }, 60);
-                            setDraggedPhotoIndex(null);
-                            setDragOverPhotoIndex(null);
+                          onDragEnter={() => {
+                            if (draggedPhotoIndex !== null && draggedPhotoIndex !== idx) {
+                              setDragOverPhotoIndex(idx);
+                            }
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget)) {
+                              setDragOverPhotoIndex(null);
+                            }
                           }}
                           onDrop={(e) => {
                             e.preventDefault();
                             handlePhotoDrop(draggedPhotoIndex, idx);
                           }}
-                          className={`p-5 rounded-3xl flex flex-col sm:flex-row gap-5 relative group transition-all duration-300 shadow-lg ${
+                          className={`p-5 rounded-3xl flex flex-col sm:flex-row gap-5 relative group transition-all duration-300 shadow-lg border ${
                             draggedPhotoIndex === idx 
-                              ? 'opacity-25 scale-95 bg-white/[0.02]' 
+                              ? 'opacity-25 scale-95 bg-white/[0.02] border-white/[0.02]' 
                               : dragOverPhotoIndex === idx 
-                              ? 'bg-white/[0.12] -translate-y-1 shadow-2xl' 
-                              : 'bg-white/[0.03] hover:bg-white/[0.06]'
+                              ? 'bg-white/[0.12] -translate-y-1 shadow-2xl border-white/20' 
+                              : 'bg-white/[0.03] hover:bg-white/[0.06] hover:border-white/10 border-white/[0.04]'
                           }`}
                         >
                           {/* Drag Grip Handle */}
                           <div 
+                            draggable={true}
+                            onDragStart={(e) => {
+                              isDraggingRef.current = true;
+                              setDraggedPhotoIndex(idx);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragEnd={() => {
+                              setTimeout(() => { isDraggingRef.current = false; }, 60);
+                              setDraggedPhotoIndex(null);
+                              setDragOverPhotoIndex(null);
+                            }}
                             className="hidden sm:flex items-center justify-center p-1 text-white/20 group-hover:text-white/60 cursor-grab active:cursor-grabbing hover:bg-white/5 rounded-lg transition-colors shrink-0"
                             title="Drag to reorder photograph"
                             onClick={(e) => e.stopPropagation()}
@@ -1791,7 +1817,7 @@ export default function Dashboard() {
                           <div className="w-full sm:w-36 flex flex-col justify-between shrink-0">
                             <div className="aspect-[4/3] bg-black/60 rounded-2xl overflow-hidden relative border border-white/5">
                               {photo.url ? (
-                                <img src={photo.url} alt="Photo preview" className="w-full h-full object-cover" />
+                                <img src={photo.url} alt="Photo preview" draggable={false} className="w-full h-full object-cover select-none pointer-events-none" />
                               ) : (
                                 <div className="w-full h-full flex flex-col justify-center items-center text-center p-2 text-white/20">
                                   <FileImage className="w-6 h-6 mb-1" />

@@ -1,12 +1,15 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import RenderController from '../common/RenderController';
 import TreeModel from './TreeModel';
 import * as THREE from 'three';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
 import { TextAnimate } from '../ui/text-animate';
+
+// Fixed angular pitch: exactly PI/4 (45 degrees = 8 cards per 360-degree rotation)
+// This guarantees that adjacent cards NEVER collide or drift apart regardless of album count
+const ANGLE_STEP = Math.PI / 4;
 
 // Helper to ensure Firebase Storage and external URLs have CORS headers for WebGL
 function getCORSFriendlyUrl(url) {
@@ -89,13 +92,16 @@ function useSafeTexture(rawUrl) {
 function drawCardTitleCanvas(ctx, canvas, title) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Clean lowercase title
   const cleanTitle = (title || '').toLowerCase().trim();
   const displayTitle = cleanTitle.length > 28 ? cleanTitle.substring(0, 26) + '...' : cleanTitle;
 
   ctx.save();
   ctx.font = '600 44px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 2;
   ctx.textBaseline = 'bottom';
 
   const startX = 54;
@@ -105,7 +111,7 @@ function drawCardTitleCanvas(ctx, canvas, title) {
   ctx.restore();
 }
 
-// Generate mathematically watertight 3D curved slab geometry (Front face, 3D side edge rim, and back face with smooth rounded corners)
+// Generate mathematically watertight 3D curved slab geometry
 function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scaleFactor) {
   const halfW = w / 2;
   const halfH = h / 2;
@@ -194,7 +200,7 @@ function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scale
     return -Math.pow(Math.abs(x) / halfW, 1.8) * (0.15 * scaleFactor);
   }
 
-  // 2. Concentric Ring Triangulation (M rings from center to outer contour)
+  // 2. Concentric Ring Triangulation
   const M = 14;
   const frontPositions = [];
   const frontUvs = [];
@@ -229,7 +235,7 @@ function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scale
     }
   }
 
-  // Triangles for Ring 0 -> Ring 1 (Center fan)
+  // Triangles for Ring 0 -> Ring 1
   for (let k = 0; k < N; k++) {
     const v1 = 1 + k;
     const v2 = 1 + ((k + 1) % N);
@@ -265,7 +271,7 @@ function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scale
   backGeo.setIndex(backIndices);
   backGeo.computeVertexNormals();
 
-  // 3. Watertight 3D Rim: Connects Ring M of Front to Ring M of Back
+  // 3. Watertight 3D Rim
   const rimPositions = [];
   const rimUvs = [];
 
@@ -300,25 +306,32 @@ function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scale
 // 3D Smoothly Curved Plane Mesh (WebGL subdivided vertex curvature with infinite looping)
 function CurvedPlaneMesh({
   album,
-  index,
-  total,
+  virtualIndex,
   scrollPosRef,
+  isDraggingRef,
   onSelectAlbum,
   setHoveredAlbum,
-  isCurrentFocused,
-  transitioningAlbumId,
+  spacing,
 }) {
   const meshRef = useRef(null);
   const materialRef = useRef(null);
   const titleMaterialRef = useRef(null);
   const shadersRef = useRef([]);
   const [hovered, setHovered] = useState(false);
+  const hoveredRef = useRef(false);
+  const titleOpacityRef = useRef(0);
+  const liftRef = useRef(0);
+  const isInteractiveRef = useRef(true);
   const { size } = useThree();
+
+  useEffect(() => {
+    hoveredRef.current = hovered;
+  }, [hovered]);
 
   const imageUrl = album.image || album.coverImage || album.photos?.[0]?.url;
   const texture = useSafeTexture(imageUrl);
 
-  // Static canvas texture for album title (appears on hover)
+  // Static canvas texture for album title (appears smoothly on hover)
   const titleTexture = useMemo(() => {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
@@ -342,7 +355,7 @@ function CurvedPlaneMesh({
     };
   }, [titleTexture]);
 
-  // Responsive scale factor (balanced card size)
+  // Responsive scale factor
   const isMobile = size.width < 640;
   const isTablet = size.width >= 640 && size.width < 1024;
   const scaleFactor = (isMobile ? Math.min(0.68, Math.max(0.55, size.width / 540)) : isTablet ? 0.84 : 1.0) * 0.88;
@@ -354,69 +367,60 @@ function CurvedPlaneMesh({
     return createCurvedCardGeometries(w, h, scaleFactor, 0.068 * scaleFactor);
   }, [scaleFactor]);
 
-  // Balanced turns and radius for optimal horizontal spacing between images
-  const turns = 5.9;
   const radius = (isMobile ? 2.15 : isTablet ? 2.70 : 3.20) * (isMobile && size.width < 380 ? 0.9 : 1);
-  const spacing = isMobile ? 0.38 : isTablet ? 0.44 : 0.48;
-  const count = total > 0 ? total : 1;
-  const anglePerItem = (turns * Math.PI * 2) / count;
 
-  // Frame loop: Continuous Helical Position Calculation + Depth Physics
-  useFrame((state, delta) => {
+  // Frame loop: Continuous Helical Position Calculation + Depth Physics + Smooth Hover Lerps
+  useFrame((_, delta) => {
     if (!meshRef.current) return;
-
-    const isTransitionTarget = transitioningAlbumId === album.id;
-    const isAnyTransitioning = !!transitioningAlbumId;
-
-    if (isTransitionTarget) {
-      // Fly forward smoothly toward camera on click
-      meshRef.current.position.x = THREE.MathUtils.lerp(meshRef.current.position.x, 0, Math.min(1, delta * 6));
-      meshRef.current.position.y = THREE.MathUtils.lerp(meshRef.current.position.y, 0, Math.min(1, delta * 6));
-      meshRef.current.position.z = THREE.MathUtils.lerp(meshRef.current.position.z, 5.5, Math.min(1, delta * 5));
-      meshRef.current.rotation.x = THREE.MathUtils.lerp(meshRef.current.rotation.x, 0, Math.min(1, delta * 6));
-      meshRef.current.rotation.y = THREE.MathUtils.lerp(meshRef.current.rotation.y, 0, Math.min(1, delta * 6));
-      meshRef.current.rotation.z = THREE.MathUtils.lerp(meshRef.current.rotation.z, 0, Math.min(1, delta * 6));
-
-      const targetScale = 2.4;
-      const currentScale = meshRef.current.scale.x;
-      const newScale = THREE.MathUtils.lerp(currentScale, targetScale, Math.min(1, delta * 6));
-      meshRef.current.scale.set(newScale, newScale, newScale);
-      return;
-    }
-
-    if (isAnyTransitioning) {
-      // Fade out and shrink other cards
-      const currentScale = meshRef.current.scale.x;
-      const newScale = THREE.MathUtils.lerp(currentScale, 0.7, Math.min(1, delta * 8));
-      meshRef.current.scale.set(newScale, newScale, newScale);
-      if (customShaderRef.current?.uniforms?.uDepthFade) {
-        customShaderRef.current.uniforms.uDepthFade.value = THREE.MathUtils.lerp(
-          customShaderRef.current.uniforms.uDepthFade.value,
-          0.0,
-          Math.min(1, delta * 8)
-        );
-      }
-      return;
-    }
 
     const currentScroll = scrollPosRef.current || 0;
 
-    // Linear continuous helical mapping along 3 loops
-    const rel = index - currentScroll;
-    const angle = rel * anglePerItem;
+    // Linear continuous helical mapping with invariant ANGLE_STEP
+    const rel = virtualIndex - currentScroll;
+    const angle = rel * ANGLE_STEP;
 
-    const x = Math.sin(angle) * radius;
-    const z = Math.cos(angle) * radius;
     const y = -rel * spacing;
+
+    // Viewport frustum culling: skip rendering cards that are far off-screen vertically
+    const verticalDist = Math.abs(y);
+    if (verticalDist > 7.2) {
+      meshRef.current.visible = false;
+      return;
+    }
+    meshRef.current.visible = true;
+
+    // Determine if card is facing towards the camera in the active front hemisphere
+    // cos(angle) > 0.05 guarantees the card is in front of the central axis facing the viewer
+    const isFrontFacing = Math.cos(angle) > 0.05 && verticalDist < 3.8;
+    isInteractiveRef.current = isFrontFacing;
+
+    // If card rotated away or culled while hovered, cleanly reset hover
+    if (!isFrontFacing && hoveredRef.current) {
+      setHovered(false);
+      hoveredRef.current = false;
+      setHoveredAlbum((curr) => (curr?.id === album.id ? null : curr));
+      window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
+    }
+
+    const isCurrentlyHovered = hoveredRef.current && !isDraggingRef?.current;
+
+    // Smooth hover scale & normal lift physics
+    const targetScale = isCurrentlyHovered ? 1.08 : 1.0;
+    const currentScale = meshRef.current.scale.x;
+    const newScale = THREE.MathUtils.lerp(currentScale, targetScale, Math.min(1, delta * 10));
+    meshRef.current.scale.set(newScale, newScale, newScale);
+
+    // Subtle normal lift pushing hovered card forward towards camera for clean depth layering
+    const targetLift = isCurrentlyHovered ? 0.18 : 0.0;
+    liftRef.current = THREE.MathUtils.lerp(liftRef.current, targetLift, Math.min(1, delta * 10));
+
+    const sinA = Math.sin(angle);
+    const cosA = Math.cos(angle);
+    const x = sinA * (radius + liftRef.current);
+    const z = cosA * (radius + liftRef.current);
 
     meshRef.current.position.set(x, y, z);
     meshRef.current.rotation.set(0, angle, 0);
-
-    // Hover & focus scale lerping
-    const targetScale = hovered ? 1.12 : isCurrentFocused ? 1.04 : 1.0;
-    const currentScale = meshRef.current.scale.x;
-    const newScale = THREE.MathUtils.lerp(currentScale, targetScale, Math.min(1, delta * 8));
-    meshRef.current.scale.set(newScale, newScale, newScale);
 
     // Depth-based blur & fading calculations
     const maxZ = radius;
@@ -424,18 +428,19 @@ function CurvedPlaneMesh({
     const rawDepth = THREE.MathUtils.clamp((maxZ - z) / (maxZ - minZ), 0, 1);
 
     // Smoothly fade out cards that are far above/below the active viewpoint
-    const verticalDist = Math.abs(y);
     const verticalFade = Math.max(0, 1 - Math.pow(Math.min(verticalDist / 4.8, 1), 2.0));
 
-    const targetBlur = hovered ? 0.0 : Math.pow(rawDepth, 1.2) * 1.0;
-    const targetFade = hovered ? 1.0 : (1.0 - Math.pow(rawDepth, 1.1) * 0.70) * verticalFade;
+    const targetBlur = isCurrentlyHovered ? 0.0 : Math.pow(rawDepth, 1.2) * 1.0;
+    const targetFade = isCurrentlyHovered ? 1.0 : (1.0 - Math.pow(rawDepth, 1.1) * 0.70) * verticalFade;
 
-    // Title appears directly on hover
+    // Smooth cinematic title fade
+    const targetTitleOpacity = isCurrentlyHovered ? 1.0 : 0.0;
+    titleOpacityRef.current = THREE.MathUtils.lerp(titleOpacityRef.current, targetTitleOpacity, Math.min(1, delta * 12));
+
     if (titleMaterialRef.current) {
-      titleMaterialRef.current.visible = hovered;
-      titleMaterialRef.current.opacity = hovered ? 1.0 : 0.0;
+      titleMaterialRef.current.opacity = titleOpacityRef.current;
+      titleMaterialRef.current.visible = titleOpacityRef.current > 0.005;
     }
-
 
     if (shadersRef.current.length > 0) {
       shadersRef.current.forEach((shader) => {
@@ -509,28 +514,39 @@ function CurvedPlaneMesh({
   }, []);
 
   return (
-    <group
-      ref={meshRef}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        setHovered(true);
-        setHoveredAlbum(album);
-        soundFx.playHover();
-        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: true } }));
-      }}
-      onPointerOut={() => {
-        setHovered(false);
-        setHoveredAlbum(null);
-        window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
-      }}
-      onClick={(e) => {
-        e.stopPropagation();
-        soundFx.playClick();
-        onSelectAlbum(album.id || album);
-      }}
-    >
-      {/* 1. Front Face (Curved Photo Plane) */}
-      <mesh geometry={geometries.frontGeo}>
+    <group ref={meshRef}>
+      {/* 1. Front Face (Curved Photo Plane) - SOLE HIT TARGET FOR POINTER RAYCASTS */}
+      <mesh
+        geometry={geometries.frontGeo}
+        onPointerEnter={(e) => {
+          e.stopPropagation();
+          if (isDraggingRef?.current) return;
+          if (!isInteractiveRef.current) return;
+          if (!hoveredRef.current) {
+            soundFx.playHover();
+            window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: true } }));
+          }
+          setHovered(true);
+          hoveredRef.current = true;
+          setHoveredAlbum(album);
+        }}
+        onPointerLeave={(e) => {
+          e.stopPropagation();
+          if (hoveredRef.current) {
+            window.dispatchEvent(new CustomEvent('cursor-hover', { detail: { active: false } }));
+          }
+          setHovered(false);
+          hoveredRef.current = false;
+          setHoveredAlbum((curr) => (curr?.id === album.id ? null : curr));
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (isDraggingRef?.current) return;
+          if (!isInteractiveRef.current) return;
+          soundFx.playClick();
+          onSelectAlbum(album.originalId || album.id);
+        }}
+      >
         <meshBasicMaterial
           key={texture ? `tex-f-${texture.id}` : 'placeholder-f'}
           ref={materialRef}
@@ -544,8 +560,8 @@ function CurvedPlaneMesh({
         />
       </mesh>
 
-      {/* 2. 3D Beveled Edge Rim (Wrapped Photo Border) */}
-      <mesh geometry={geometries.rimGeo}>
+      {/* 2. 3D Beveled Edge Rim (Wrapped Photo Border) - No Raycasting */}
+      <mesh geometry={geometries.rimGeo} raycast={() => null}>
         <meshBasicMaterial
           key={texture ? `tex-r-${texture.id}` : 'placeholder-r'}
           map={texture || null}
@@ -558,8 +574,8 @@ function CurvedPlaneMesh({
         />
       </mesh>
 
-      {/* 3. Back Face (Wrapped Photo Backing) */}
-      <mesh geometry={geometries.backGeo}>
+      {/* 3. Back Face (Wrapped Photo Backing) - No Raycasting */}
+      <mesh geometry={geometries.backGeo} raycast={() => null}>
         <meshBasicMaterial
           key={texture ? `tex-b-${texture.id}` : 'placeholder-b'}
           map={texture || null}
@@ -572,8 +588,8 @@ function CurvedPlaneMesh({
         />
       </mesh>
 
-      {/* 4. 3D Title Overlay Mesh locked to card curvature */}
-      <mesh geometry={geometries.frontGeo} position={[0, 0, 0.005]} raycast={() => null}>
+      {/* 4. 3D Title Overlay Mesh locked to card curvature - No Raycasting */}
+      <mesh geometry={geometries.frontGeo} position={[0, 0, 0.008]} raycast={() => null}>
         <meshBasicMaterial
           ref={titleMaterialRef}
           map={titleTexture}
@@ -589,62 +605,37 @@ function CurvedPlaneMesh({
   );
 }
 
-
-
-// 3D Spiral Staircase Cluster across 3 loops
-function SpiralCluster({ albums, scrollPosRef, onSelectAlbum, setHoveredAlbum, setCurrentIndex }) {
-  const coverItems = useMemo(() => {
-    const source = (albums && albums.length > 0) ? albums : [];
-    const validAlbums = source.map((album) => ({
-      id: album.id,
-      originalId: album.id,
-      title: album.title,
-      genre: album.genre,
-      year: album.year,
-      number: album.number,
-      description: album.description,
-      image: album.image || album.coverImage || album.photos?.[0]?.url
-    })).filter(item => item.image);
-
-    if (validAlbums.length === 0) return [];
-
-    // Construct 3 distinct helical loops of the album dataset
-    const items = [];
-    for (let loop = 0; loop < 3; loop++) {
-      validAlbums.forEach((album, idx) => {
-        items.push({
-          ...album,
-          id: `${album.id}-loop-${loop}`,
-          originalId: album.id,
-          loopIndex: loop,
-          itemIndex: loop * validAlbums.length + idx,
-        });
-      });
-    }
-    return items;
-  }, [albums]);
-
-  const total = coverItems.length;
-
+// 3D Spiral Staircase Cluster across continuous infinite buffer
+function SpiralCluster({
+  coverItems,
+  validAlbums,
+  scrollPosRef,
+  isDraggingRef,
+  onSelectAlbum,
+  setHoveredAlbum,
+  setCurrentIndex,
+  spacing,
+}) {
   useFrame(() => {
-    if (total === 0) return;
+    if (validAlbums.length === 0) return;
     const currentScroll = scrollPosRef.current || 0;
-    const clampedIdx = THREE.MathUtils.clamp(Math.round(currentScroll), 0, total - 1);
-    setCurrentIndex(clampedIdx);
+    // Map current scroll position modulo validAlbums.length cleanly to the centered active album
+    const naturalIndex = ((Math.round(currentScroll) % validAlbums.length) + validAlbums.length) % validAlbums.length;
+    setCurrentIndex(naturalIndex);
   });
 
   return (
     <group>
-      {coverItems.map((album, index) => (
+      {coverItems.map((item) => (
         <CurvedPlaneMesh
-          key={album.id}
-          album={album}
-          index={index}
-          total={total}
+          key={item.virtualKey}
+          album={item}
+          virtualIndex={item.virtualIndex}
           scrollPosRef={scrollPosRef}
+          isDraggingRef={isDraggingRef}
           onSelectAlbum={onSelectAlbum}
           setHoveredAlbum={setHoveredAlbum}
-          isCurrentFocused={false}
+          spacing={spacing}
         />
       ))}
     </group>
@@ -655,49 +646,59 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   const [hoveredAlbum, setHoveredAlbum] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // 3-loop dataset construction for active album display and total bounds
+  // Filter valid albums with images
+  const validAlbums = useMemo(() => {
+    const source = (Array.isArray(albums) && albums.length > 0) ? albums : [];
+    return source
+      .map((album) => ({
+        id: album.id,
+        originalId: album.id,
+        title: album.title || 'untitled',
+        genre: album.genre || 'portfolio',
+        year: album.year || '',
+        number: album.number || '',
+        description: album.description || '',
+        image: album.image || album.coverImage || album.photos?.[0]?.url || '',
+      }))
+      .filter((item) => Boolean(item.image));
+  }, [albums]);
+
+  const N = validAlbums.length;
+
+  // Dynamically build virtual helical buffer so any number of albums (from 1 to 100+) fills the spiral view
   const coverItems = useMemo(() => {
-    const source = (albums && albums.length > 0) ? albums : [];
-    const validAlbums = source.map((album) => ({
-      id: album.id,
-      originalId: album.id,
-      title: album.title,
-      genre: album.genre,
-      year: album.year,
-      number: album.number,
-      description: album.description,
-      image: album.image || album.coverImage || album.photos?.[0]?.url
-    })).filter(item => item.image);
-
-    if (validAlbums.length === 0) return [];
-
+    if (N === 0) return [];
+    // Ensure we have at least ~28-36 cards in 3D space to populate top/bottom views
+    const repeatCount = Math.max(3, Math.ceil(28 / N) + 2);
     const items = [];
-    for (let loop = 0; loop < 3; loop++) {
+    for (let r = 0; r < repeatCount; r++) {
       validAlbums.forEach((album, idx) => {
         items.push({
           ...album,
-          id: `${album.id}-loop-${loop}`,
-          originalId: album.id,
-          loopIndex: loop,
-          itemIndex: loop * validAlbums.length + idx,
+          virtualKey: `${album.id}-inst-${r}`,
+          virtualIndex: r * N + idx,
+          albumIndex: idx,
         });
       });
     }
     return items;
-  }, [albums]);
+  }, [validAlbums, N]);
 
   const total = coverItems.length;
-  const totalRef = useRef(total);
-  totalRef.current = total;
 
-  // Continuous scroll accumulator & velocity capped to the 3 loops
+  // Responsive vertical spacing
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+  const isTablet = typeof window !== 'undefined' && window.innerWidth >= 640 && window.innerWidth < 1024;
+  const verticalSpacing = isMobile ? 0.38 : isTablet ? 0.44 : 0.48;
+
+  // Continuous scroll accumulator & velocity
   const scrollPosRef = useRef(0);
   const velocityRef = useRef(0);
   const isDragging = useRef(false);
   const prevPointer = useRef({ x: 0, y: 0 });
   const lastInteractionTime = useRef(Date.now());
 
-  // Frame loop on RAF for continuous momentum physics & boundary capping
+  // RAF loop for smooth momentum physics & seamless infinite wrap-around
   useEffect(() => {
     let animId;
     let lastTime = performance.now();
@@ -705,8 +706,6 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     const loop = (now) => {
       const delta = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
-
-      const maxScroll = Math.max(0, totalRef.current - 1);
 
       const isMobileDevice = typeof window !== 'undefined' && window.innerWidth < 768;
       const friction = isMobileDevice ? 0.91 : 0.88;
@@ -719,21 +718,15 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
         velocityRef.current *= friction;
         scrollPosRef.current += velocityRef.current;
 
-        // When reaching the end, wrap smoothly to the start so it continuously auto-scrolls
-        if (maxScroll > 0) {
-          if (scrollPosRef.current >= maxScroll) {
-            scrollPosRef.current = scrollPosRef.current % maxScroll;
-          } else if (scrollPosRef.current < 0) {
-            scrollPosRef.current = THREE.MathUtils.lerp(scrollPosRef.current, 0, 0.22);
-            velocityRef.current *= 0.3;
+        // Seamless infinite wrap-around across repeated buffer cycles
+        if (N > 0 && total > N * 2) {
+          const lowerBound = N;
+          const upperBound = total - N * 2;
+          if (scrollPosRef.current >= upperBound) {
+            scrollPosRef.current -= N;
+          } else if (scrollPosRef.current < lowerBound) {
+            scrollPosRef.current += N;
           }
-        }
-      } else {
-        // Resistance when dragging past bounds
-        if (scrollPosRef.current < -0.8) {
-          scrollPosRef.current = -0.8;
-        } else if (scrollPosRef.current > maxScroll + 0.8) {
-          scrollPosRef.current = maxScroll + 0.8;
         }
       }
 
@@ -742,11 +735,11 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, []);
+  }, [N, total]);
 
   const containerRef = useRef(null);
 
-  // Wheel listener with boundary resistance
+  // Wheel listener
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -755,17 +748,7 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
       e.preventDefault();
       lastInteractionTime.current = Date.now();
       const effectiveDelta = (e.deltaY || 0) + (e.deltaX || 0);
-      const maxScroll = Math.max(0, totalRef.current - 1);
-
-      // Add resistance if trying to scroll past boundaries
-      if (
-        (scrollPosRef.current <= 0 && effectiveDelta < 0) ||
-        (scrollPosRef.current >= maxScroll && effectiveDelta > 0)
-      ) {
-        velocityRef.current += effectiveDelta * 0.0001;
-      } else {
-        velocityRef.current += effectiveDelta * 0.00045;
-      }
+      velocityRef.current += effectiveDelta * 0.00045;
     };
 
     el.addEventListener('wheel', onWheelListener, { passive: false });
@@ -784,22 +767,25 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     lastInteractionTime.current = Date.now();
     const dx = e.clientX - prevPointer.current.x;
     const dy = e.clientY - prevPointer.current.y;
-
     const combinedDelta = dy + dx;
-    const maxScroll = Math.max(0, totalRef.current - 1);
 
     const isMobileDevice = typeof window !== 'undefined' && (window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches);
-
-    // Faster responsive swipe speed and higher flick momentum on mobile
-    const baseDragMultiplier = isMobileDevice ? 0.0058 : 0.0028;
+    const dragMultiplier = isMobileDevice ? 0.0058 : 0.0028;
     const baseVelocityMultiplier = isMobileDevice ? 0.0036 : 0.0016;
-
-    // Apply drag resistance when pulled beyond boundaries
-    const isPastBounds = scrollPosRef.current < 0 || scrollPosRef.current > maxScroll;
-    const dragMultiplier = isPastBounds ? baseDragMultiplier * 0.4 : baseDragMultiplier;
 
     scrollPosRef.current -= combinedDelta * dragMultiplier;
     velocityRef.current = -combinedDelta * baseVelocityMultiplier;
+
+    // Seamless wrap during dragging so it never gets stuck at boundaries
+    if (N > 0 && total > N * 2) {
+      const lowerBound = N;
+      const upperBound = total - N * 2;
+      if (scrollPosRef.current >= upperBound) {
+        scrollPosRef.current -= N;
+      } else if (scrollPosRef.current < lowerBound) {
+        scrollPosRef.current += N;
+      }
+    }
 
     prevPointer.current = { x: e.clientX, y: e.clientY };
   };
@@ -808,11 +794,13 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     isDragging.current = false;
   };
 
-  const activeAlbum = hoveredAlbum || (coverItems[currentIndex % (coverItems.length || 1)] || coverItems[0]);
+  // Currently focused or hovered album
+  const activeAlbum = hoveredAlbum || (validAlbums[currentIndex] || validAlbums[0]);
 
   const handleSelectAlbum = (album) => {
     const rawId = typeof album === 'object' ? (album?.originalId || album?.id) : album;
-    onSelectAlbum(rawId);
+    const cleanId = rawId ? String(rawId).split('-inst-')[0].split('-loop-')[0].split('-dup-')[0] : '';
+    onSelectAlbum(cleanId || rawId);
   };
 
   return (
@@ -841,63 +829,63 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
           {/* Subtle Secondary Backfill */}
           <directionalLight position={[-10, 4, -6]} intensity={0.15} color="#b8c6d8" />
 
-          {/* 3D Tree in the center of the helix, moves vertically in sync with scroll */}
+          {/* Static 3D Tree in the center of the helix */}
           <React.Suspense fallback={null}>
-            <TreeModel scrollPosRef={scrollPosRef} spacing={0.48} />
+            <TreeModel />
           </React.Suspense>
 
           <SpiralCluster
-            albums={albums}
+            coverItems={coverItems}
+            validAlbums={validAlbums}
             scrollPosRef={scrollPosRef}
+            isDraggingRef={isDragging}
             onSelectAlbum={handleSelectAlbum}
             setHoveredAlbum={setHoveredAlbum}
             setCurrentIndex={setCurrentIndex}
+            spacing={verticalSpacing}
           />
         </Canvas>
       </div>
 
       {/* Dynamic Focus & Hover Raycast Label at Screen Bottom */}
-      <AnimatePresence mode="wait">
-        {activeAlbum && (
-          <motion.div
-            key={activeAlbum.id}
+      {activeAlbum && (
+        <div className="absolute bottom-10 md:bottom-12 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+          <div
             data-cursor="navbar"
-            initial={{ opacity: 0, y: 12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.96 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="absolute bottom-10 md:bottom-12 left-1/2 -translate-x-1/2 z-30 pointer-events-auto"
+            onMouseEnter={() => soundFx.playHover()}
+            onClick={() => handleSelectAlbum(activeAlbum)}
+            className="border border-black/10 bg-white/95 backdrop-blur-xl pl-2 sm:pl-2.5 pr-6 sm:pr-7 py-2 rounded-full flex items-center gap-3.5 shadow-[0_25px_60px_rgba(0,0,0,0.85)] cursor-pointer hover:bg-white hover:scale-[1.02] transition-all group"
           >
-            <div
-              data-cursor="navbar"
-              onMouseEnter={() => soundFx.playHover()}
-              onClick={() => handleSelectAlbum(activeAlbum)}
-              className="border border-black/10 bg-white/95 backdrop-blur-xl pl-2 sm:pl-2.5 pr-6 sm:pr-7 py-2 rounded-full flex items-center gap-3.5 shadow-[0_25px_60px_rgba(0,0,0,0.85)] cursor-pointer hover:bg-white hover:scale-[1.02] transition-all group"
-            >
-              {activeAlbum.image && (
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full sm:rounded-lg overflow-hidden shrink-0 bg-black/10 shadow-sm">
-                  <img
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full sm:rounded-lg overflow-hidden shrink-0 bg-black/10 shadow-sm relative">
+              <AnimatePresence mode="wait">
+                {activeAlbum.image && (
+                  <motion.img
+                    key={activeAlbum.id || activeAlbum.title}
                     src={activeAlbum.image}
                     alt={activeAlbum.title}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    transition={{ duration: 0.2 }}
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300 absolute inset-0"
                   />
-                </div>
-              )}
-
-              <TextAnimate
-                key={activeAlbum.id}
-                animation="blurIn"
-                by="character"
-                as="h3"
-                duration={0.35}
-                className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight lowercase truncate max-w-[200px] sm:max-w-[300px]"
-              >
-                {activeAlbum.title}
-              </TextAnimate>
+                )}
+              </AnimatePresence>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+
+            <TextAnimate
+              key={activeAlbum.id || activeAlbum.title}
+              animation="blurIn"
+              by="character"
+              as="h3"
+              duration={0.3}
+              className="text-sm sm:text-base md:text-lg font-semibold text-black tracking-tight lowercase truncate max-w-[200px] sm:max-w-[300px]"
+            >
+              {activeAlbum.title}
+            </TextAnimate>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

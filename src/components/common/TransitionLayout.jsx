@@ -1,9 +1,19 @@
-import React, { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
 
+// Global session flag: initial website landing should not show transition overlay over the splash screen
+let isInitialLanding = true;
+
 const TransitionLayout = ({ children }) => {
+  const [isLanding] = useState(isInitialLanding);
+
   useEffect(() => {
+    if (isLanding) {
+      isInitialLanding = false;
+      return;
+    }
+
     // Hide Navbar, Menu, and Audio button during the transition
     window.dispatchEvent(new CustomEvent('page-transition-toggle', { detail: { active: true } }));
     // Ensure the 3D scene renders in the background during the transition
@@ -26,7 +36,23 @@ const TransitionLayout = ({ children }) => {
       // Pause 3D rendering only when leaving the page entirely to save memory during the black screen
       window.dispatchEvent(new CustomEvent('pause-3d'));
     };
-  }, []);
+  }, [isLanding]);
+
+  if (isLanding) {
+    return (
+      <motion.div
+        className="w-full h-full"
+        exit={{ opacity: [1, 1], transition: { duration: 1.2 } }}
+        onAnimationStart={(def) => {
+          if (def === 'exit') {
+            soundFx.playReverseFlyThrough();
+          }
+        }}
+      >
+        {children}
+      </motion.div>
+    );
+  }
 
   return (
     <>

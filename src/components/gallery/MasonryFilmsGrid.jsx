@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect } from 'react';
 import { soundFx } from '../../utils/audioEffects';
+import { preloadAllVideosInParallel, preloadVideo, globalVideoBlobCache } from '../../utils/videoPreloader';
 import WordRotate from '../ui/word-rotate';
 
 const InstagramIcon = ({ className = "w-4 h-4" }) => (
@@ -97,6 +98,13 @@ export default function MasonryFilmsGrid({ videos, onSelectVideo, isPaused = fal
   const columns = useMemo(() => {
     return distributeAndInterleave(videos, numColumns);
   }, [videos, numColumns]);
+
+  // Preload all videos in parallel on grid mount
+  useEffect(() => {
+    if (videos && videos.length > 0) {
+      preloadAllVideosInParallel(videos);
+    }
+  }, [videos]);
 
   // Global user wheel and touch listeners for interactive scroll acceleration
   useEffect(() => {
@@ -287,6 +295,10 @@ function InfiniteColumnTrack({ colIdx, items, onSelectVideo, isPaused, velocityR
  */
 function FilmCard({ video, onSelect }) {
   const [isHovered, setIsHovered] = useState(false);
+  const [blobSrc, setBlobSrc] = useState(() => {
+    if (!video.videoUrl) return null;
+    return globalVideoBlobCache.get(video.videoUrl) || null;
+  });
   const videoRef = useRef(null);
   const isInstagram = !!video.instagramUrl && (!video.youtubeUrl || video.youtubeUrl.trim() === '');
   const thumbUrl = video.image || video.thumbnail || video.thumbnailUrl || video.coverImage || '';
@@ -294,10 +306,28 @@ function FilmCard({ video, onSelect }) {
   const rawTitle = video.title || '';
   const displayTitle = rawTitle.length > 30 ? `${rawTitle.slice(0, 30)}...` : rawTitle;
 
+  const videoSrc = blobSrc || video.videoUrl || '';
+
+  // Resolve cached preloaded blob URL if completed asynchronously
+  useEffect(() => {
+    if (!video.videoUrl) return;
+    let isMounted = true;
+
+    preloadVideo(video.videoUrl).then((cached) => {
+      if (isMounted && cached) {
+        setBlobSrc(cached);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [video.videoUrl]);
+
   // Handle video hover playback without any player UI
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !video.videoUrl) return;
+    if (!el || !videoSrc) return;
 
     if (isHovered) {
       el.currentTime = 0;
@@ -310,7 +340,7 @@ function FilmCard({ video, onSelect }) {
     } else {
       el.pause();
     }
-  }, [isHovered, video.videoUrl]);
+  }, [isHovered, videoSrc]);
 
   return (
     <div
@@ -345,7 +375,7 @@ function FilmCard({ video, onSelect }) {
           src={thumbUrl}
           alt={displayTitle || 'Film preview'}
           className={`w-full h-auto block object-contain transition-all duration-500 ease-out ${
-            video.videoUrl && isHovered ? 'opacity-0 scale-[1.03]' : 'opacity-100 group-hover:scale-[1.05]'
+            videoSrc && isHovered ? 'opacity-0 scale-[1.03]' : 'opacity-100 group-hover:scale-[1.05]'
           }`}
           loading="lazy"
         />
@@ -356,14 +386,14 @@ function FilmCard({ video, onSelect }) {
       )}
 
       {/* Hover Video Layer (Direct playback, zero controls/UI, fills exact aspect ratio) */}
-      {video.videoUrl && (
+      {videoSrc && (
         <video
           ref={videoRef}
-          src={video.videoUrl}
+          src={videoSrc}
           muted
           playsInline
           loop
-          preload="metadata"
+          preload="auto"
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ease-out pointer-events-none ${
             isHovered ? 'opacity-100' : 'opacity-0'
           }`}
