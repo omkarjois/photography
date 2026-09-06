@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useGallery } from '../context/useGallery';
 import { useNavigate } from 'react-router-dom';
@@ -10,6 +10,8 @@ import { formatBytes } from '../utils/videoCompressor';
 import MediaLibrary from '../components/gallery/MediaLibrary';
 import SEO from '../components/common/SEO';
 import { soundFx } from '../utils/audioEffects';
+import AiSettingsModal from '../components/admin/AiSettingsModal';
+import { getAiConfig, captionImage } from '../services/ai';
 import { 
   Plus, 
   Trash2, 
@@ -194,8 +196,39 @@ export default function Dashboard() {
   const [year, setYear] = useState('');
   const [genre, setGenre] = useState('');
   const [description, setDescription] = useState('');
+  const [narrativeGuidelines, setNarrativeGuidelines] = useState('');
   const [coverImage, setCoverImage] = useState('');
   const [photos, setPhotos] = useState([]);
+
+  // AI Vision & Captioning States
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState(() => getAiConfig());
+  const [captioningIndex, setCaptioningIndex] = useState(null);
+  const [captioningStatus, setCaptioningStatus] = useState('');
+  const [isBatchCaptioning, setIsBatchCaptioning] = useState(false);
+  const [batchCaptionProgress, setBatchCaptionProgress] = useState(null);
+  const batchAbortControllerRef = useRef(null);
+
+  // Global Batch Captioning (All Albums) States
+  const [isGlobalBatchCaptioning, setIsGlobalBatchCaptioning] = useState(false);
+  const [globalBatchProgress, setGlobalBatchProgress] = useState(null);
+  const globalBatchAbortRef = useRef(null);
+
+  // Helper to check if photo needs captioning
+  const isPhotoCaptionMissing = (photo) => {
+    if (!photo || !photo.url) return false;
+    const nameMissing = !photo.name?.trim() || /^photo\s*#?\d*$/i.test(photo.name.trim()) || photo.name.trim().toLowerCase() === 'untitled';
+    const descMissing = !photo.description?.trim();
+    return nameMissing || descMissing;
+  };
+
+  // Compute total missing captions across all albums
+  const totalMissingPhotosCount = useMemo(() => {
+    return albums.reduce((total, album) => {
+      const missingInAlbum = (album.photos || []).filter(isPhotoCaptionMissing).length;
+      return total + missingInAlbum;
+    }, 0);
+  }, [albums]);
 
   // Form local status & progress tracking
   const [formError, setFormError] = useState('');
@@ -226,6 +259,7 @@ export default function Dashboard() {
     setYear(new Date().getFullYear().toString());
     setGenre('wildlife');
     setDescription('');
+    setNarrativeGuidelines(getAiConfig().narrativeGuidelines || '');
     setCoverImage('');
     setPhotos([]);
     setFormError('');
@@ -246,6 +280,7 @@ export default function Dashboard() {
     setYear(album.year || '');
     setGenre(album.genre || '');
     setDescription(album.description || '');
+    setNarrativeGuidelines(album.narrativeGuidelines || '');
     setCoverImage(album.image || '');
     setPhotos(album.photos ? JSON.parse(JSON.stringify(album.photos)) : []);
     setFormError('');
@@ -484,6 +519,355 @@ export default function Dashboard() {
     setPhotos(newPhotos);
   };
 
+  // Single AI caption handler
+  const handleSingleAiCaption = async (index) => {
+    const photo = photos[index];
+    if (!photo || !photo.url) {
+      alert('Please upload or set an image for this photograph first.');
+      return;
+    }
+
+    setCaptioningIndex(index);
+    setCaptioningStatus('preparing photo...');
+    soundFx.playClick();
+
+    try {
+      const activeConfig = getAiConfig();
+      setAiConfig(activeConfig);
+      
+      const result = await captionImage({
+        image: photo.url,
+        currentTitle: photo.name || '',
+        currentDescription: photo.description || '',
+        narrativeGuidelines: narrativeGuidelines || description || '',
+        configOverride: activeConfig,
+        onStageChange: (stage, detail) => {
+          setCaptioningStatus(detail);
+        }
+      });
+
+      setPhotos(prev => {
+        const updated = [...prev];
+        if (updated[index]) {
+          updated[index] = {
+            ...updated[index],
+            name: result.title || updated[index].name,
+            description: result.description || updated[index].description
+          };
+        }
+        return updated;
+      });
+    } catch (err) {
+      console.error(`AI Captioning failed for photo #${index + 1}:`, err);
+      alert(`AI Captioning failed: ${err.message}`);
+    } finally {
+      setCaptioningIndex(null);
+      setCaptioningStatus('');
+    }
+  };
+
+  // Batch AI caption handler
+  const handleBatchAiCaption = async (onlyMissing = false) => {
+    const activeConfig = getAiConfig();
+    setAiConfig(activeConfig);
+
+    if (!activeConfig.endpointUrl) {
+      setIsAiSettingsOpen(true);
+      return;
+    }
+
+    const eligibleIndices = photos
+      .map((p, idx) => ({ ...p, originalIdx: idx }))
+      .filter(p => p.url && (!onlyMissing || !p.name.trim() || !p.description.trim()))
+      .map(p => p.originalIdx);
+
+    if (eligibleIndices.length === 0) {
+      alert(onlyMissing ? 'All photos with images already have captions.' : 'No photos with images found to caption.');
+      return;
+    }
+
+    const confirmMsg = onlyMissing
+      ? `Auto-caption ${eligibleIndices.length} photo(s) with missing captions using ${activeConfig.model}?`
+      : `Auto-caption all ${eligibleIndices.length} photo(s) in this story using ${activeConfig.model}?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    soundFx.playClick();
+    setIsBatchCaptioning(true);
+    batchAbortControllerRef.current = new AbortController();
+
+    setBatchCaptionProgress({
+      current: 0,
+      total: eligibleIndices.length,
+      activeName: ''
+    });
+
+    let successCount = 0;
+    let failCount = 0;
+    const errors = [];
+
+    try {
+      for (let i = 0; i < eligibleIndices.length; i++) {
+        if (batchAbortControllerRef.current?.signal.aborted) break;
+
+        const photoIdx = eligibleIndices[i];
+        const currentPhoto = photos[photoIdx];
+
+        setBatchCaptionProgress({
+          current: i + 1,
+          total: eligibleIndices.length,
+          activeName: currentPhoto.name || `photo #${photoIdx + 1}`,
+          stage: 'preparing',
+          stageDetail: 'preparing image...',
+          successCount,
+          failCount
+        });
+
+        try {
+          const result = await captionImage({
+            image: currentPhoto.url,
+            currentTitle: currentPhoto.name || '',
+            currentDescription: currentPhoto.description || '',
+            narrativeGuidelines: narrativeGuidelines || description || '',
+            configOverride: activeConfig,
+            signal: batchAbortControllerRef.current?.signal,
+            onStageChange: (stage, detail) => {
+              setBatchCaptionProgress(prev => prev ? ({
+                ...prev,
+                stage,
+                stageDetail: detail
+              }) : null);
+            }
+          });
+
+          setPhotos(prev => {
+            const updated = [...prev];
+            if (updated[photoIdx]) {
+              updated[photoIdx] = {
+                ...updated[photoIdx],
+                name: result.title || updated[photoIdx].name,
+                description: result.description || updated[photoIdx].description
+              };
+            }
+            return updated;
+          });
+          successCount++;
+        } catch (itemErr) {
+          if (batchAbortControllerRef.current?.signal.aborted) break;
+          failCount++;
+          const msg = itemErr.message || String(itemErr);
+          errors.push(msg);
+          console.warn(`Failed to caption photo #${photoIdx + 1}:`, itemErr);
+
+          // Check if fatal error (e.g. model not found or connection refused)
+          const isFatal = /not found|failed to fetch|refused|networkerror|404|401|403/i.test(msg);
+          if (isFatal && successCount === 0) {
+            alert(`AI Captioning stopped: ${msg}\n\nPlease check your AI Settings and ensure model "${activeConfig.model}" is installed on your local Ollama server.`);
+            break;
+          }
+        }
+      }
+
+      // Summary feedback
+      if (successCount > 0 && failCount === 0) {
+        soundFx.playSuccess?.();
+        alert(`Successfully auto-captioned all ${successCount} photo(s)! Click "Save Changes" to save this story.`);
+      } else if (successCount === 0 && failCount > 0) {
+        alert(`AI captioning failed (0/${eligibleIndices.length} captioned).\n\nError: ${errors[0] || 'Unknown error'}\n\nPlease check AI Settings.`);
+      } else if (successCount > 0 && failCount > 0) {
+        alert(`Batch captioning finished with warnings:\n${successCount} photo(s) captioned, ${failCount} failed.\n\nLast error: ${errors[errors.length - 1]}`);
+      }
+    } finally {
+      setIsBatchCaptioning(false);
+      setBatchCaptionProgress(null);
+      batchAbortControllerRef.current = null;
+    }
+  };
+
+  const handleStopBatchCaptioning = () => {
+    if (batchAbortControllerRef.current) {
+      batchAbortControllerRef.current.abort();
+      soundFx.playClick();
+    }
+  };
+
+  // Global Batch Auto-Caption for ALL albums in one shot
+  const handleGlobalBatchAutoCaption = async (forceAll = false) => {
+    const activeConfig = getAiConfig();
+    setAiConfig(activeConfig);
+
+    if (!activeConfig.endpointUrl) {
+      setIsAiSettingsOpen(true);
+      return;
+    }
+
+    // Collect all tasks across all albums
+    const tasks = [];
+    albums.forEach((album) => {
+      const photosToProcess = (album.photos || [])
+        .map((p, pIdx) => ({ ...p, pIdx }))
+        .filter(p => p.url && (forceAll || isPhotoCaptionMissing(p)));
+
+      if (photosToProcess.length > 0) {
+        tasks.push({
+          album,
+          photos: photosToProcess
+        });
+      }
+    });
+
+    const totalPhotosToProcess = tasks.reduce((sum, t) => sum + t.photos.length, 0);
+
+    if (totalPhotosToProcess === 0) {
+      alert('All photos across all albums already have titles and descriptions! Nothing needs auto-captioning.');
+      return;
+    }
+
+    const confirmPrompt = forceAll
+      ? `Re-caption all ${totalPhotosToProcess} photos across ${tasks.length} stories using ${activeConfig.model}?`
+      : `Found ${totalPhotosToProcess} photos with missing title or description across ${tasks.length} stories. Auto-caption them in one shot using ${activeConfig.model}?`;
+
+    if (!window.confirm(confirmPrompt)) return;
+
+    soundFx.playClick();
+    setIsGlobalBatchCaptioning(true);
+    globalBatchAbortRef.current = new AbortController();
+
+    setGlobalBatchProgress({
+      processedCount: 0,
+      totalCount: totalPhotosToProcess,
+      currentAlbumTitle: tasks[0].album.title,
+      activePhotoName: '',
+      percent: 0,
+      successCount: 0,
+      failCount: 0
+    });
+
+    let overallProcessed = 0;
+    let successCount = 0;
+    let failCount = 0;
+    const errors = [];
+
+    try {
+      for (let aIdx = 0; aIdx < tasks.length; aIdx++) {
+        if (globalBatchAbortRef.current?.signal.aborted) break;
+
+        const { album, photos: albumPhotosToProcess } = tasks[aIdx];
+        const narrative = album.narrativeGuidelines || album.description || '';
+
+        // Deep clone album photos array for safe mutation
+        const updatedAlbumPhotos = album.photos ? JSON.parse(JSON.stringify(album.photos)) : [];
+        let albumModified = false;
+
+        for (let p = 0; p < albumPhotosToProcess.length; p++) {
+          if (globalBatchAbortRef.current?.signal.aborted) break;
+
+          const item = albumPhotosToProcess[p];
+          const currentPhotoIndex = item.pIdx;
+
+          setGlobalBatchProgress({
+            processedCount: overallProcessed + 1,
+            totalCount: totalPhotosToProcess,
+            currentAlbumTitle: album.title,
+            activePhotoName: item.name || `photo #${currentPhotoIndex + 1}`,
+            percent: Math.round((overallProcessed / totalPhotosToProcess) * 100),
+            stage: 'preparing',
+            stageDetail: 'preparing image...',
+            successCount,
+            failCount
+          });
+
+          try {
+            const result = await captionImage({
+              image: item.url,
+              currentTitle: item.name || '',
+              currentDescription: item.description || '',
+              narrativeGuidelines: narrative,
+              configOverride: activeConfig,
+              signal: globalBatchAbortRef.current?.signal,
+              onStageChange: (stage, detail) => {
+                setGlobalBatchProgress(prev => prev ? ({
+                  ...prev,
+                  stage,
+                  stageDetail: detail
+                }) : null);
+              }
+            });
+
+            if (updatedAlbumPhotos[currentPhotoIndex]) {
+              const prevName = updatedAlbumPhotos[currentPhotoIndex].name?.trim();
+              const prevDesc = updatedAlbumPhotos[currentPhotoIndex].description?.trim();
+
+              if (forceAll || !prevName || /^photo\s*#?\d*$/i.test(prevName) || prevName.toLowerCase() === 'untitled') {
+                updatedAlbumPhotos[currentPhotoIndex].name = result.title;
+              }
+              if (forceAll || !prevDesc) {
+                updatedAlbumPhotos[currentPhotoIndex].description = result.description;
+              }
+              albumModified = true;
+              successCount++;
+            }
+          } catch (photoErr) {
+            if (globalBatchAbortRef.current?.signal.aborted) break;
+            failCount++;
+            const msg = photoErr.message || String(photoErr);
+            errors.push(msg);
+            console.warn(`Failed to caption photo #${currentPhotoIndex + 1} in album "${album.title}":`, photoErr);
+
+            // Check fatal error
+            const isFatal = /not found|failed to fetch|refused|networkerror|404|401|403/i.test(msg);
+            if (isFatal && successCount === 0) {
+              alert(`Global auto-captioning stopped: ${msg}\n\nPlease check your AI Settings and ensure model "${activeConfig.model}" is installed.`);
+              globalBatchAbortRef.current?.abort();
+              break;
+            }
+          }
+
+          overallProcessed++;
+          setGlobalBatchProgress(prev => prev ? ({
+            ...prev,
+            processedCount: overallProcessed,
+            percent: Math.round((overallProcessed / totalPhotosToProcess) * 100),
+            successCount,
+            failCount
+          }) : null);
+        }
+
+        // Commit album changes to Firestore immediately if modified so progress is saved incrementally
+        if (albumModified) {
+          try {
+            await updateAlbum(album.id, {
+              ...album,
+              photos: updatedAlbumPhotos
+            });
+          } catch (saveErr) {
+            console.error(`Failed to save auto-captioned album "${album.title}":`, saveErr);
+          }
+        }
+      }
+
+      // Final summary alert
+      if (successCount > 0 && failCount === 0) {
+        soundFx.playSuccess?.();
+        alert(`Global auto-captioning complete! Successfully captioned ${successCount} photo(s) across ${tasks.length} stories.`);
+      } else if (successCount === 0 && failCount > 0) {
+        alert(`Global auto-captioning failed (0/${totalPhotosToProcess} captioned).\n\nError: ${errors[0] || 'Unknown error'}\n\nPlease check AI Settings.`);
+      } else if (successCount > 0 && failCount > 0) {
+        alert(`Global auto-captioning finished with warnings:\n${successCount} photo(s) captioned, ${failCount} failed.\n\nLast error: ${errors[errors.length - 1]}`);
+      }
+    } finally {
+      setIsGlobalBatchCaptioning(false);
+      setGlobalBatchProgress(null);
+      globalBatchAbortRef.current = null;
+    }
+  };
+
+  const handleStopGlobalBatch = () => {
+    if (globalBatchAbortRef.current) {
+      globalBatchAbortRef.current.abort();
+      soundFx.playClick();
+    }
+  };
 
   // Album Save Action
   const handleSaveAlbum = async (e) => {
@@ -509,6 +893,7 @@ export default function Dashboard() {
         genre: genre.trim(),
         image: coverImage.trim(),
         description: description.trim(),
+        narrativeGuidelines: narrativeGuidelines.trim(),
         photos: photos.map(p => ({
           name: p.name.trim(),
           url: p.url.trim(),
@@ -808,6 +1193,18 @@ export default function Dashboard() {
 
           {/* Action Pills */}
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                soundFx.playClick();
+                setIsAiSettingsOpen(true);
+              }}
+              title="Configure AI Vision & Captioning (Ollama / ngrok / local models)"
+              className="h-10 px-4 rounded-full bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 hover:text-amber-300 text-xs sm:text-sm font-semibold lowercase tracking-tight transition-all duration-300 flex items-center gap-1.5 cursor-pointer border border-amber-500/20 shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>ai: {aiConfig.model?.split(':')[0] || 'vision'}</span>
+            </button>
+
             <button
               onClick={handleResetData}
               title="Seed default data to cloud database"
@@ -1389,18 +1786,107 @@ export default function Dashboard() {
               transition={{ duration: 0.35 }}
               className="space-y-6"
             >
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span className="text-xs font-semibold lowercase text-white/40 block">curated portfolios</span>
                   <h2 className="text-2xl sm:text-3xl font-medium tracking-tight text-white lowercase">stories ({albums.length})</h2>
                 </div>
-                <button
-                  onClick={handleCreateNew}
-                  className="h-10 px-6 rounded-full bg-white text-black font-semibold text-xs sm:text-sm lowercase tracking-tight hover:bg-white/90 active:scale-95 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 text-black" /> create story
-                </button>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  {/* Batch Auto-Caption ALL Albums Button */}
+                  {albums.length > 0 && (
+                    <div className="flex items-center rounded-full bg-amber-500/10 border border-amber-500/25 p-0.5 shadow-md">
+                      <button
+                        type="button"
+                        disabled={isGlobalBatchCaptioning}
+                        onClick={() => handleGlobalBatchAutoCaption(false)}
+                        className="px-4 py-2 text-xs font-semibold lowercase text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 rounded-full flex items-center gap-2 transition-all disabled:opacity-40 cursor-pointer"
+                        title="Auto-caption photos with missing titles or descriptions across ALL albums in one shot"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                        <span>auto-caption all stories</span>
+                        {totalMissingPhotosCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-bold">
+                            {totalMissingPhotosCount} missing
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="w-[1px] h-4 bg-amber-500/20" />
+
+                      <button
+                        type="button"
+                        disabled={isGlobalBatchCaptioning}
+                        onClick={() => handleGlobalBatchAutoCaption(true)}
+                        className="px-3 py-2 text-[11px] font-medium lowercase text-amber-400/70 hover:text-amber-300 hover:bg-amber-500/15 rounded-full transition-all disabled:opacity-40 cursor-pointer"
+                        title="Force re-caption all photos across all albums"
+                      >
+                        all
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    onClick={handleCreateNew}
+                    className="h-10 px-6 rounded-full bg-white text-black font-semibold text-xs sm:text-sm lowercase tracking-tight hover:bg-white/90 active:scale-95 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 text-black" /> create story
+                  </button>
+                </div>
               </div>
+
+              {/* Global Batch Captioning Live Progress Banner */}
+              {isGlobalBatchCaptioning && globalBatchProgress && (
+                <div className="p-5 bg-amber-500/[0.08] border border-amber-500/25 rounded-3xl space-y-3 shadow-2xl backdrop-blur-xl">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-1">
+                      <span className="font-semibold text-amber-300 lowercase flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
+                        <span>batch captioning across albums:</span>
+                        <span className="text-white font-medium truncate max-w-xs sm:max-w-md">
+                          "{globalBatchProgress.currentAlbumTitle}"
+                        </span>
+                      </span>
+                      <p className="text-white/60 text-[11px] lowercase pl-6 flex items-center gap-2 flex-wrap">
+                        <span>active photo: <span className="text-white">{globalBatchProgress.activePhotoName}</span> ({globalBatchProgress.processedCount} of {globalBatchProgress.totalCount})</span>
+                        {globalBatchProgress.successCount > 0 && (
+                          <span className="text-emerald-400 font-mono text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded">+{globalBatchProgress.successCount} saved</span>
+                        )}
+                        {globalBatchProgress.failCount > 0 && (
+                          <span className="text-rose-400 font-mono text-[10px] bg-rose-500/10 px-1.5 py-0.5 rounded">!{globalBatchProgress.failCount} failed</span>
+                        )}
+                      </p>
+
+                      {/* Live Phase Indicator */}
+                      <div className="flex items-center gap-2 text-[11px] text-amber-200/90 font-mono pl-6 pt-0.5">
+                        <Sparkles className="w-3 h-3 text-amber-400 animate-pulse shrink-0" />
+                        <span className="truncate">{globalBatchProgress.stageDetail || 'analyzing visual composition...'}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-amber-400 font-bold text-sm">
+                        {globalBatchProgress.percent}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleStopGlobalBatch}
+                        className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs lowercase font-medium transition-colors cursor-pointer flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>stop</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="w-full bg-white/10 h-2.5 rounded-full overflow-hidden">
+                    <div 
+                      className="bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 h-full transition-all duration-300 rounded-full"
+                      style={{ width: `${globalBatchProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* FLUID RESPONSIVE STORY CARDS GRID (NO BORDERS) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -1617,6 +2103,24 @@ export default function Dashboard() {
                         className="w-full bg-white/[0.04] focus:bg-white/[0.08] rounded-2xl px-5 py-4 text-sm text-white placeholder-white/20 outline-none transition-all resize-y leading-relaxed font-light"
                       />
                     </div>
+
+                    {/* Optional Story Narrative Guidelines for AI Captioning */}
+                    <div className="p-4 sm:p-5 bg-amber-500/[0.03] border border-amber-500/10 rounded-2xl space-y-2">
+                      <div className="flex justify-between items-center">
+                        <label className="text-xs font-semibold lowercase text-amber-400/90 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                          <span>ai narrative guidelines & directives (optional)</span>
+                        </label>
+                        <span className="text-[10px] text-white/30 lowercase">guides auto-captioning for this story</span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="e.g. Dawn safari in Kabini forest. Focus on patience, morning mist, solitary leopard behaviors, soft golden light..."
+                        value={narrativeGuidelines}
+                        onChange={(e) => setNarrativeGuidelines(e.target.value)}
+                        className="w-full bg-white/[0.03] focus:bg-white/[0.06] rounded-xl px-4 py-2.5 text-xs text-white placeholder-white/20 outline-none border border-white/5 focus:border-amber-500/20 transition-all resize-y font-light leading-relaxed"
+                      />
+                    </div>
                   </div>
 
                   {/* Cover Image Selection */}
@@ -1749,7 +2253,33 @@ export default function Dashboard() {
                     </div>
 
                     {/* Batch / Multi-photo upload button in header */}
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {/* Batch AI Captioning button */}
+                      {photos.length > 0 && (
+                        <div className="flex items-center rounded-full bg-amber-500/10 border border-amber-500/25 p-0.5 shadow-md">
+                          <button
+                            type="button"
+                            disabled={isBatchCaptioning || batchUploading}
+                            onClick={() => handleBatchAiCaption(true)}
+                            className="px-3.5 py-2 text-xs font-semibold lowercase text-amber-400 hover:text-amber-300 hover:bg-amber-500/15 rounded-full flex items-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer"
+                            title="Auto-caption photos that have empty title or description"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                            <span>auto-caption missing</span>
+                          </button>
+                          <div className="w-[1px] h-4 bg-amber-500/20" />
+                          <button
+                            type="button"
+                            disabled={isBatchCaptioning || batchUploading}
+                            onClick={() => handleBatchAiCaption(false)}
+                            className="px-2.5 py-2 text-[11px] font-medium lowercase text-amber-400/70 hover:text-amber-300 hover:bg-amber-500/15 rounded-full transition-all disabled:opacity-40 cursor-pointer"
+                            title="Overwrite captions for all photos in this story"
+                          >
+                            all
+                          </button>
+                        </div>
+                      )}
+
                       <input
                         type="file"
                         multiple
@@ -1797,6 +2327,50 @@ export default function Dashboard() {
                         <div 
                           className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-300 rounded-full"
                           style={{ width: `${batchProgress.overallPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Batch AI Captioning Progress Banner */}
+                  {isBatchCaptioning && batchCaptionProgress && (
+                    <div className="p-4 bg-amber-500/[0.07] border border-amber-500/20 rounded-2xl space-y-2.5 shadow-lg">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-semibold text-amber-300 lowercase flex items-center gap-2 flex-wrap">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                          <span>ai captioning photo {batchCaptionProgress.current} of {batchCaptionProgress.total}:</span>
+                          <span className="text-white font-normal truncate max-w-[160px] sm:max-w-xs">{batchCaptionProgress.activeName}</span>
+                          {batchCaptionProgress.successCount > 0 && (
+                            <span className="text-emerald-400 font-mono text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded">+{batchCaptionProgress.successCount} ok</span>
+                          )}
+                          {batchCaptionProgress.failCount > 0 && (
+                            <span className="text-rose-400 font-mono text-[10px] bg-rose-500/10 px-1.5 py-0.5 rounded">!{batchCaptionProgress.failCount} failed</span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-amber-400 font-semibold">
+                            {Math.round((batchCaptionProgress.current / batchCaptionProgress.total) * 100)}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleStopBatchCaptioning}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-[11px] lowercase font-medium transition-colors cursor-pointer"
+                          >
+                            stop
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Live Phase Indicator */}
+                      <div className="flex items-center gap-2 text-[11px] text-amber-200/90 font-mono pl-5">
+                        <Sparkles className="w-3 h-3 text-amber-400 animate-pulse shrink-0" />
+                        <span className="truncate">{batchCaptionProgress.stageDetail || 'analyzing visual details with vision model...'}</span>
+                      </div>
+
+                      <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
+                        <div 
+                          className="bg-gradient-to-r from-amber-500 to-amber-300 h-full transition-all duration-300 rounded-full"
+                          style={{ width: `${Math.round((batchCaptionProgress.current / batchCaptionProgress.total) * 100)}%` }}
                         />
                       </div>
                     </div>
@@ -1976,7 +2550,30 @@ export default function Dashboard() {
                           <div className="flex-1 space-y-3">
                             <div className="flex justify-between items-start gap-4">
                               <div className="flex-1">
-                                <label className="block text-[11px] font-semibold lowercase text-white/50 mb-1">caption / title</label>
+                                <div className="flex justify-between items-center mb-1">
+                                  <label className="block text-[11px] font-semibold lowercase text-white/50">caption / title</label>
+                                  {photo.url && (
+                                    <button
+                                      type="button"
+                                      disabled={captioningIndex === idx || isBatchCaptioning}
+                                      onClick={() => handleSingleAiCaption(idx)}
+                                      className="text-[10px] text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
+                                      title="Auto-caption this photo with AI"
+                                    >
+                                      {captioningIndex === idx ? (
+                                        <span className="flex items-center gap-1 text-amber-300 animate-pulse">
+                                          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                                          <span>processing...</span>
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <Sparkles className="w-2.5 h-2.5" />
+                                          <span>auto-caption</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
                                 <input
                                   type="text"
                                   required
@@ -1985,6 +2582,12 @@ export default function Dashboard() {
                                   onChange={(e) => handlePhotoChange(idx, 'name', e.target.value)}
                                   className="w-full bg-white/[0.04] focus:bg-white/[0.08] rounded-xl px-4 py-2 text-xs text-white placeholder-white/25 outline-none transition-colors"
                                 />
+                                {captioningIndex === idx && (
+                                  <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-amber-300/90 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20 font-mono">
+                                    <Sparkles className="w-3 h-3 text-amber-400 animate-spin shrink-0" />
+                                    <span className="truncate">{captioningStatus || 'analyzing visual composition...'}</span>
+                                  </div>
+                                )}
                               </div>
 
                               <span className="text-white/40 text-xs font-semibold lowercase pt-5">
@@ -2157,6 +2760,13 @@ export default function Dashboard() {
         </AnimatePresence>,
         document.body
       )}
+
+      {/* AI Vision & Captioning Configuration Modal */}
+      <AiSettingsModal
+        isOpen={isAiSettingsOpen}
+        onClose={() => setIsAiSettingsOpen(false)}
+        onConfigSaved={(newCfg) => setAiConfig(newCfg)}
+      />
     </div>
   );
 }

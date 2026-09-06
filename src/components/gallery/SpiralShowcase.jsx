@@ -1,7 +1,6 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import RenderController from '../common/RenderController';
-import TreeModel from './TreeModel';
 import * as THREE from 'three';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
@@ -842,11 +841,6 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
 
           {/* Subtle Secondary Backfill */}
           <directionalLight position={[-10, 4, -6]} intensity={0.15} color="#b8c6d8" />
-
-          {/* Static 3D Tree in the center of the helix */}
-          <React.Suspense fallback={null}>
-            <TreeModel />
-          </React.Suspense>
 
           <SpiralCluster
             coverItems={coverItems}

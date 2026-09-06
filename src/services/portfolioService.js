@@ -77,6 +77,7 @@ export const createAlbumInFirestore = async (albumInput, currentAlbums) => {
     genre: albumInput.genre,
     image: albumInput.image,
     description: albumInput.description,
+    narrativeGuidelines: albumInput.narrativeGuidelines || '',
     number: nextNum
   };
 
@@ -121,6 +122,7 @@ export const updateAlbumInFirestore = async (albumId, updatedFields, currentAlbu
     genre: updatedFields.genre ?? originalAlbum.genre,
     image: updatedFields.image ?? originalAlbum.image,
     description: updatedFields.description ?? originalAlbum.description,
+    narrativeGuidelines: updatedFields.narrativeGuidelines ?? originalAlbum.narrativeGuidelines ?? '',
     number: originalAlbum.number
   };
 
