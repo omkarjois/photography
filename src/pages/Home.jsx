@@ -5,6 +5,7 @@ import { useGallery } from '../context/useGallery';
 import SplashScreen from '../components/common/SplashScreen';
 import SEO from '../components/common/SEO';
 import SpiralShowcase from '../components/gallery/SpiralShowcase';
+import ExpeditionGlobeView from '../components/gallery/ExpeditionGlobeView';
 import WordRotate from '../components/ui/word-rotate';
 import { soundFx } from '../utils/audioEffects';
 
@@ -78,6 +79,7 @@ export default function Home() {
           >
             {/* Spiral Button */}
             <button
+              type="button"
               data-cursor="navbar"
               onClick={() => handleModeChange('spiral')}
               onMouseEnter={() => {
@@ -113,8 +115,9 @@ export default function Home() {
               )}
             </button>
 
-            {/* Map Button */}
+            {/* Globe Button */}
             <button
+              type="button"
               data-cursor="navbar"
               onClick={() => handleModeChange('map')}
               onMouseEnter={() => {
@@ -127,7 +130,7 @@ export default function Home() {
               className={`group/btn relative h-full px-4 sm:px-5 rounded-full text-sm font-semibold tracking-tight lowercase flex items-center justify-center gap-1.5 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none ${
                 activeMode === 'map' ? 'text-black' : 'text-white/60 hover:text-white'
               }`}
-              aria-label="Switch to Map Mode"
+              aria-label="Switch to Globe Mode"
             >
               {activeMode === 'map' && (
                 <motion.div
@@ -138,7 +141,7 @@ export default function Home() {
               )}
               <WordRotate
                 as="span"
-                words={['map']}
+                words={['globe']}
                 isTriggered={isMapHovered}
                 wrapperClassName="relative z-10"
                 className={`text-sm font-semibold tracking-tight lowercase leading-none ${
@@ -153,12 +156,11 @@ export default function Home() {
         </motion.div>
       )}
 
-      {/* Main Experience: Spiral (default) or Map (empty placeholder) */}
+      {/* Main Experience: Spiral (default) or Globe Map */}
       {activeMode === 'spiral' ? (
         <SpiralShowcase albums={albumSource} onSelectAlbum={handleViewAlbum} />
       ) : (
-        /* Empty container for Map Mode */
-        <div className="w-full h-full relative" />
+        <ExpeditionGlobeView albums={albumSource} onSelectAlbum={handleViewAlbum} />
       )}
     </div>
   );

@@ -124,7 +124,6 @@ export default function Navbar() {
     <>
       {/* Persistent Top Navigation Bar with Smooth Cinematic Fade In / Out */}
       <motion.nav
-        data-cursor="navbar"
         initial={{ opacity: 0, y: -8 }}
         animate={{
           opacity: isVisible ? 1 : 0,
@@ -135,7 +134,7 @@ export default function Navbar() {
           ease: [0.16, 1, 0.3, 1],
         }}
         style={{
-          pointerEvents: isVisible ? 'auto' : 'none',
+          pointerEvents: 'none',
           visibility: isVisible ? 'visible' : 'hidden',
         }}
         className={`fixed top-0 left-0 w-full z-40 px-5 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-6 md:px-10 flex justify-between items-center select-none ${
@@ -145,6 +144,7 @@ export default function Navbar() {
 
         {/* Top Left Logo / Photographer Mark Pill */}
         <button
+          data-cursor="navbar"
           onClick={() => {
             if (!isVisible) return;
             soundFx.playClick();
@@ -182,6 +182,7 @@ export default function Navbar() {
 
         {/* Top Right "menu •" Pill Button */}
         <button
+          data-cursor="navbar"
           onClick={() => {
             if (!isVisible) return;
             soundFx.playClick();
