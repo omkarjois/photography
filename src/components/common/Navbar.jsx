@@ -167,17 +167,19 @@ export default function Navbar() {
             setIsLogoHovered(false);
           }}
           style={{ pointerEvents: isVisible ? 'auto' : 'none' }}
-          className={`h-10 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-110 cursor-pointer border-none group bg-transparent text-white drop-shadow-md pl-0 pr-5 ${
+          className={`h-9 sm:h-10 rounded-full flex items-center gap-2 transition-all duration-300 hover:scale-110 cursor-pointer border-none group bg-transparent text-white drop-shadow-md pl-0 pr-1 sm:pr-5 ${
             isVisible ? 'pointer-events-auto' : 'pointer-events-none invisible'
           }`}
         >
-          <img src="/images/logo.png" alt="Logo" className={`w-10 h-10 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
-          <WordRotate
-            as="span"
-            words={['omkar jois']}
-            isTriggered={isLogoHovered}
-            className={`text-sm md:text-md font-semibold tracking-tight transition-colors lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95 group-hover:text-white'}`}
-          />
+          <img src="/images/logo.png" alt="Logo" className={`w-8 h-8 sm:w-10 sm:h-10 object-contain opacity-100 transition-transform group-hover:scale-110 ${isFilmsPage ? '' : 'brightness-125'}`} />
+          <div className="hidden sm:block">
+            <WordRotate
+              as="span"
+              words={['omkar jois']}
+              isTriggered={isLogoHovered}
+              className={`text-sm md:text-md font-semibold tracking-tight transition-colors lowercase leading-none ${isFilmsPage ? 'text-black' : 'text-white/95 group-hover:text-white'}`}
+            />
+          </div>
         </button>
 
         {/* Top Right "menu •" Pill Button */}
@@ -197,7 +199,7 @@ export default function Navbar() {
             setIsMenuBtnHovered(false);
           }}
           style={{ pointerEvents: isVisible ? 'auto' : 'none' }}
-          className={`px-5 h-10 rounded-full flex items-center gap-1.5 transition-all duration-300 hover:scale-110 cursor-pointer border-none group shadow-lg ${
+          className={`px-3.5 sm:px-5 h-9 sm:h-10 rounded-full flex items-center gap-1 sm:gap-1.5 transition-all duration-300 hover:scale-110 cursor-pointer border-none group shadow-lg ${
             isVisible ? 'pointer-events-auto' : 'pointer-events-none invisible'
           } ${isFilmsPage
             ? 'bg-black text-white hover:bg-black/90'
@@ -209,9 +211,9 @@ export default function Navbar() {
             as="span"
             words={['menu']}
             isTriggered={isMenuBtnHovered}
-            className={`text-sm md:text-md font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-white' : 'text-black'}`}
+            className={`text-xs sm:text-sm md:text-md font-semibold tracking-tight lowercase leading-none ${isFilmsPage ? 'text-white' : 'text-black'}`}
           />
-          <span className={`w-1.5 h-1.5 rounded-full block group-hover:scale-140 group-hover:translate-x-1 transition-transform ${isFilmsPage ? 'bg-white' : 'bg-black'}`} />
+          <span className={`w-1 sm:w-1.5 h-1 sm:h-1.5 rounded-full block group-hover:scale-140 group-hover:translate-x-1 transition-transform ${isFilmsPage ? 'bg-white' : 'bg-black'}`} />
         </button>
       </motion.nav>
 

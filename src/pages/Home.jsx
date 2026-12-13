@@ -5,7 +5,7 @@ import { useGallery } from '../context/useGallery';
 import SplashScreen from '../components/common/SplashScreen';
 import SEO from '../components/common/SEO';
 import SpiralShowcase from '../components/gallery/SpiralShowcase';
-import ExpeditionGlobeView from '../components/gallery/ExpeditionGlobeView';
+import FilmRollShowcase from '../components/gallery/FilmRollShowcase';
 import WordRotate from '../components/ui/word-rotate';
 import { soundFx } from '../utils/audioEffects';
 
@@ -18,9 +18,9 @@ export default function Home() {
     if (typeof window === 'undefined') return true;
     return !hasSeenSplashSession && sessionStorage.getItem('has_entered_wildlens') !== 'true';
   });
-  const [activeMode, setActiveMode] = useState('spiral'); // 'spiral' (default) | 'map'
+  const [activeMode, setActiveMode] = useState('spiral'); // 'spiral' (default) | 'film'
   const [isSpiralHovered, setIsSpiralHovered] = useState(false);
-  const [isMapHovered, setIsMapHovered] = useState(false);
+  const [isFilmHovered, setIsFilmHovered] = useState(false);
   const navigate = useNavigate();
 
   const handleSplashComplete = () => {
@@ -65,7 +65,7 @@ export default function Home() {
         )}
       </AnimatePresence>
 
-      {/* Top Mode Switcher (Spiral vs Map) */}
+      {/* Top Mode Switcher (Spiral vs Film Roll) */}
       {!showSplash && (
         <motion.div
           initial={{ opacity: 0, y: -10 }}
@@ -75,7 +75,7 @@ export default function Home() {
         >
           <div
             data-cursor="navbar"
-            className="h-10 bg-black/60 backdrop-blur-xl border border-white/15 p-1 rounded-full flex items-center shadow-[0_4px_25px_rgba(0,0,0,0.6)]"
+            className="h-9 sm:h-10 bg-black/65 backdrop-blur-xl border border-white/15 p-0.5 sm:p-1 rounded-full flex items-center shadow-[0_4px_25px_rgba(0,0,0,0.6)]"
           >
             {/* Spiral Button */}
             <button
@@ -89,7 +89,7 @@ export default function Home() {
               onMouseLeave={() => {
                 setIsSpiralHovered(false);
               }}
-              className={`group/btn relative h-full px-4 sm:px-5 rounded-full text-sm font-semibold tracking-tight lowercase flex items-center justify-center gap-1.5 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none ${
+              className={`group/btn relative h-full px-3 sm:px-5 rounded-full text-xs sm:text-sm font-semibold tracking-tight lowercase flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none ${
                 activeMode === 'spiral' ? 'text-black' : 'text-white/60 hover:text-white'
               }`}
               aria-label="Switch to Spiral Mode"
@@ -106,33 +106,33 @@ export default function Home() {
                 words={['spiral']}
                 isTriggered={isSpiralHovered}
                 wrapperClassName="relative z-10"
-                className={`text-sm font-semibold tracking-tight lowercase leading-none ${
+                className={`text-xs sm:text-sm font-semibold tracking-tight lowercase leading-none ${
                   activeMode === 'spiral' ? 'text-black' : 'text-white/70 group-hover/btn:text-white'
                 }`}
               />
               {activeMode === 'spiral' && (
-                <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-black block transition-transform duration-300 group-hover/btn:scale-140 group-hover/btn:translate-x-0.5" />
+                <span className="relative z-10 w-1 sm:w-1.5 h-1 sm:h-1.5 rounded-full bg-black block transition-transform duration-300 group-hover/btn:scale-140 group-hover/btn:translate-x-0.5" />
               )}
             </button>
 
-            {/* Globe Button */}
+            {/* Film Roll Button */}
             <button
               type="button"
               data-cursor="navbar"
-              onClick={() => handleModeChange('map')}
+              onClick={() => handleModeChange('film')}
               onMouseEnter={() => {
-                setIsMapHovered(true);
+                setIsFilmHovered(true);
                 soundFx.playHover();
               }}
               onMouseLeave={() => {
-                setIsMapHovered(false);
+                setIsFilmHovered(false);
               }}
-              className={`group/btn relative h-full px-4 sm:px-5 rounded-full text-sm font-semibold tracking-tight lowercase flex items-center justify-center gap-1.5 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none ${
-                activeMode === 'map' ? 'text-black' : 'text-white/60 hover:text-white'
+              className={`group/btn relative h-full px-3 sm:px-5 rounded-full text-xs sm:text-sm font-semibold tracking-tight lowercase flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer border-none ${
+                activeMode === 'film' ? 'text-black' : 'text-white/60 hover:text-white'
               }`}
-              aria-label="Switch to Globe Mode"
+              aria-label="Switch to Roll Mode"
             >
-              {activeMode === 'map' && (
+              {activeMode === 'film' && (
                 <motion.div
                   layoutId="activeModeIndicator"
                   className="absolute inset-0 bg-white rounded-full shadow-md z-0"
@@ -141,27 +141,47 @@ export default function Home() {
               )}
               <WordRotate
                 as="span"
-                words={['globe']}
-                isTriggered={isMapHovered}
+                words={['roll']}
+                isTriggered={isFilmHovered}
                 wrapperClassName="relative z-10"
-                className={`text-sm font-semibold tracking-tight lowercase leading-none ${
-                  activeMode === 'map' ? 'text-black' : 'text-white/70 group-hover/btn:text-white'
+                className={`text-xs sm:text-sm font-semibold tracking-tight lowercase leading-none ${
+                  activeMode === 'film' ? 'text-black' : 'text-white/70 group-hover/btn:text-white'
                 }`}
               />
-              {activeMode === 'map' && (
-                <span className="relative z-10 w-1.5 h-1.5 rounded-full bg-black block transition-transform duration-300 group-hover/btn:scale-140 group-hover/btn:translate-x-0.5" />
+              {activeMode === 'film' && (
+                <span className="relative z-10 w-1 sm:w-1.5 h-1 sm:h-1.5 rounded-full bg-black block transition-transform duration-300 group-hover/btn:scale-140 group-hover/btn:translate-x-0.5" />
               )}
             </button>
           </div>
         </motion.div>
       )}
 
-      {/* Main Experience: Spiral (default) or Globe Map */}
-      {activeMode === 'spiral' ? (
-        <SpiralShowcase albums={albumSource} onSelectAlbum={handleViewAlbum} />
-      ) : (
-        <ExpeditionGlobeView albums={albumSource} onSelectAlbum={handleViewAlbum} />
-      )}
+      {/* Main Experience: Spiral (default) or Film Roll with Cinematic Smooth Transition */}
+      <AnimatePresence mode="wait">
+        {activeMode === 'spiral' ? (
+          <motion.div
+            key="spiral-view"
+            initial={{ opacity: 0, scale: 0.98, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 1.02, filter: 'blur(8px)' }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full h-full absolute inset-0"
+          >
+            <SpiralShowcase albums={albumSource} onSelectAlbum={handleViewAlbum} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="film-view"
+            initial={{ opacity: 0, scale: 1.02, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.98, filter: 'blur(8px)' }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full h-full absolute inset-0"
+          >
+            <FilmRollShowcase albums={albumSource} onSelectAlbum={handleViewAlbum} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

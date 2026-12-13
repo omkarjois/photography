@@ -10,7 +10,8 @@ import {
   createVideoInFirestore,
   updateVideoInFirestore,
   deleteVideoFromFirestore,
-  reorderVideosInFirestore
+  reorderVideosInFirestore,
+  getInitialPortfolioData
 } from '../services/portfolioService';
 
 import { portfolioData as defaultData } from './portfolioData';
@@ -22,6 +23,7 @@ export function PortfolioProvider({ children }) {
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [activeMode, setActiveMode] = useState('spiral'); // 'spiral' (default) | 'film'
 
   // Load portfolios and videos on mount
   useEffect(() => {
@@ -29,10 +31,7 @@ export function PortfolioProvider({ children }) {
 
     const fetchData = async () => {
       try {
-        const [joinedAlbums, fetchedVideos] = await Promise.all([
-          fetchAlbumsFromFirestore(),
-          fetchVideosFromFirestore()
-        ]);
+        const [joinedAlbums, fetchedVideos] = await getInitialPortfolioData();
         if (isMounted) {
           if (joinedAlbums && joinedAlbums.length > 0) {
             setAlbums(joinedAlbums);
@@ -207,7 +206,9 @@ export function PortfolioProvider({ children }) {
         updateVideo,
         deleteVideo,
         reorderVideos,
-        resetToDefaultData
+        resetToDefaultData,
+        activeMode,
+        setActiveMode
       }}
     >
       {children}

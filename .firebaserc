@@ -1,5 +1,20 @@
 {
   "projects": {
     "default": "omkar-photography"
+  },
+  "targets": {
+    "omkar-photography": {
+      "hosting": {
+        "portfolio": [
+          "omkar-photography"
+        ],
+        "watch": [
+          "omkar-watch"
+        ],
+        "crm": [
+          "omkar-crm"
+        ]
+      }
+    }
   }
 }

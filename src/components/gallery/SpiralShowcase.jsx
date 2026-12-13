@@ -10,62 +10,130 @@ import { TextAnimate } from '../ui/text-animate';
 // This guarantees that adjacent cards NEVER collide or drift apart regardless of album count
 const ANGLE_STEP = Math.PI / 4;
 
-// Helper to ensure Firebase Storage and external URLs have CORS headers for WebGL
-function getCORSFriendlyUrl(url) {
-  if (!url) return '';
-  if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('/')) {
-    return url;
+// Multi-source candidate URLs for CORS-enabled WebGL textures
+function getCandidateUrls(rawUrl) {
+  if (!rawUrl) return [];
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:') || rawUrl.startsWith('/')) {
+    return [rawUrl];
   }
-  // Route Firebase Storage URLs through high-speed CORS WebP proxy
-  if (url.includes('firebasestorage.googleapis.com')) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=webp&q=90`;
-  }
-  return url;
+  const encoded = encodeURIComponent(rawUrl.trim());
+  return [
+    `https://wsrv.nl/?url=${encoded}&output=webp&q=88`,
+    `https://images.weserv.nl/?url=${encoded}&output=webp&q=88`,
+    rawUrl.trim(),
+  ];
 }
 
-// Internal Texture Cache for instant synchronous texture lookups
-const globalTextureCache = new Map();
+// Concurrency pool to prevent socket exhaustion and proxy 429/504 errors
+const MAX_CONCURRENT_TEXTURE_LOADS = 5;
+let activeLoads = 0;
+const textureQueue = [];
 
-async function preloadSpiralTexture(rawUrl) {
-  if (!rawUrl) return null;
-  if (globalTextureCache.has(rawUrl)) return globalTextureCache.get(rawUrl);
+function pumpTextureQueue() {
+  while (activeLoads < MAX_CONCURRENT_TEXTURE_LOADS && textureQueue.length > 0) {
+    const nextTask = textureQueue.shift();
+    activeLoads++;
+    nextTask().finally(() => {
+      activeLoads--;
+      pumpTextureQueue();
+    });
+  }
+}
 
-  const url = getCORSFriendlyUrl(rawUrl);
-  const loader = new THREE.TextureLoader();
-  loader.crossOrigin = 'anonymous';
-
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.generateMipmaps = true;
-        tex.needsUpdate = true;
-        globalTextureCache.set(rawUrl, tex);
-        resolve(tex);
-      },
-      undefined,
-      () => {
-        const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(rawUrl)}&output=webp&q=90`;
-        loader.load(
-          proxyUrl,
-          (proxyTex) => {
-            proxyTex.colorSpace = THREE.SRGBColorSpace;
-            proxyTex.needsUpdate = true;
-            globalTextureCache.set(rawUrl, proxyTex);
-            resolve(proxyTex);
-          },
-          undefined,
-          () => resolve(null)
-        );
-      }
-    );
+function enqueueTextureLoad(task) {
+  return new Promise((resolve, reject) => {
+    textureQueue.push(() => task().then(resolve, reject));
+    pumpTextureQueue();
   });
 }
 
-// Robust texture loader hook with instant cache hit
+function loadSingleImage(url, timeoutMs = 9000) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      img.onload = null;
+      img.onerror = null;
+      resolve(null);
+    }, timeoutMs);
+
+    const onComplete = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve(img);
+      } else {
+        resolve(null);
+      }
+    };
+
+    img.onload = onComplete;
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(null);
+    };
+
+    img.src = url;
+
+    if (img.complete && img.naturalWidth > 0) {
+      onComplete();
+    }
+  });
+}
+
+// Internal Texture Cache for instant synchronous texture lookups
+export const globalTextureCache = new Map();
+const inFlightTexturePromises = new Map();
+
+export async function preloadSpiralTexture(rawUrl) {
+  if (!rawUrl) return null;
+  if (globalTextureCache.has(rawUrl)) return globalTextureCache.get(rawUrl);
+  if (inFlightTexturePromises.has(rawUrl)) return inFlightTexturePromises.get(rawUrl);
+
+  const promise = enqueueTextureLoad(async () => {
+    if (globalTextureCache.has(rawUrl)) return globalTextureCache.get(rawUrl);
+
+    const candidates = getCandidateUrls(rawUrl);
+    let loadedImg = null;
+
+    for (const url of candidates) {
+      loadedImg = await loadSingleImage(url);
+      if (loadedImg) break;
+    }
+
+    if (!loadedImg) {
+      return null;
+    }
+
+    try {
+      const tex = new THREE.Texture(loadedImg);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+      globalTextureCache.set(rawUrl, tex);
+      return tex;
+    } catch (e) {
+      console.warn('Failed to construct THREE.Texture:', e);
+      return null;
+    }
+  }).finally(() => {
+    inFlightTexturePromises.delete(rawUrl);
+  });
+
+  inFlightTexturePromises.set(rawUrl, promise);
+  return promise;
+}
+
+// Robust texture loader hook with instant cache hit and auto-retry
 function useSafeTexture(rawUrl) {
   const [texture, setTexture] = useState(() => {
     if (!rawUrl) return null;
@@ -74,17 +142,63 @@ function useSafeTexture(rawUrl) {
 
   useEffect(() => {
     if (!rawUrl) return;
+    let isMounted = true;
+
     if (globalTextureCache.has(rawUrl)) {
       setTexture(globalTextureCache.get(rawUrl));
       return;
     }
 
-    preloadSpiralTexture(rawUrl).then((tex) => {
-      if (tex) setTexture(tex);
-    });
+    let retryTimer = null;
+    const attemptLoad = (attempt = 0) => {
+      preloadSpiralTexture(rawUrl).then((tex) => {
+        if (!isMounted) return;
+        if (tex) {
+          setTexture(tex);
+        } else if (attempt < 3) {
+          retryTimer = setTimeout(() => {
+            if (isMounted) attemptLoad(attempt + 1);
+          }, 1200 * (attempt + 1));
+        }
+      });
+    };
+
+    attemptLoad();
+
+    return () => {
+      isMounted = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [rawUrl]);
 
   return texture;
+}
+
+// Cached Title Textures Map so all instances of an album share 1 canvas texture instead of recreating
+const globalTitleTextureCache = new Map();
+
+function getOrCreateTitleTexture(title) {
+  if (!title || typeof document === 'undefined') return null;
+  const cleanTitle = (title || '').toLowerCase().trim();
+  if (globalTitleTextureCache.has(cleanTitle)) {
+    return globalTitleTextureCache.get(cleanTitle);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 328;
+  const ctx = canvas.getContext('2d');
+  drawCardTitleCanvas(ctx, canvas, cleanTitle);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+
+  globalTitleTextureCache.set(cleanTitle, tex);
+  return tex;
 }
 
 // Helper to draw clean album title onto canvas texture without any background gradient
@@ -95,16 +209,16 @@ function drawCardTitleCanvas(ctx, canvas, title) {
   const displayTitle = cleanTitle.length > 28 ? cleanTitle.substring(0, 26) + '...' : cleanTitle;
 
   ctx.save();
-  ctx.font = '600 44px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = '600 24px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 8;
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 2;
   ctx.textBaseline = 'bottom';
 
-  const startX = 54;
-  const textY = canvas.height - 44;
+  const startX = 28;
+  const textY = canvas.height - 24;
 
   ctx.fillText(displayTitle, startX, textY);
   ctx.restore();
@@ -306,14 +420,19 @@ function createCurvedCardGeometries(w, h, scaleFactor, thickness = 0.068 * scale
 function CurvedPlaneMesh({
   album,
   virtualIndex,
+  totalItems,
   scrollPosRef,
   hasDraggedRef,
   onSelectAlbum,
   setHoveredAlbum,
   spacing,
+  geometries,
+  radius,
 }) {
   const meshRef = useRef(null);
-  const materialRef = useRef(null);
+  const frontMatRef = useRef(null);
+  const rimMatRef = useRef(null);
+  const backMatRef = useRef(null);
   const titleMaterialRef = useRef(null);
   const shadersRef = useRef([]);
   const [hovered, setHovered] = useState(false);
@@ -321,7 +440,6 @@ function CurvedPlaneMesh({
   const titleOpacityRef = useRef(0);
   const liftRef = useRef(0);
   const isInteractiveRef = useRef(true);
-  const { size } = useThree();
 
   useEffect(() => {
     hoveredRef.current = hovered;
@@ -330,43 +448,10 @@ function CurvedPlaneMesh({
   const imageUrl = album.image || album.coverImage || album.photos?.[0]?.url;
   const texture = useSafeTexture(imageUrl);
 
-  // Static canvas texture for album title (appears smoothly on hover)
+  // Cached, shared canvas texture for album title (reused across virtual card duplicates)
   const titleTexture = useMemo(() => {
-    if (typeof document === 'undefined') return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 655;
-    const ctx = canvas.getContext('2d');
-
-    drawCardTitleCanvas(ctx, canvas, album.title);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    return tex;
+    return getOrCreateTitleTexture(album.title);
   }, [album.title]);
-
-  useEffect(() => {
-    return () => {
-      if (titleTexture) titleTexture.dispose();
-    };
-  }, [titleTexture]);
-
-  // Responsive scale factor
-  const isMobile = size.width < 640;
-  const isTablet = size.width >= 640 && size.width < 1024;
-  const scaleFactor = (isMobile ? Math.min(0.68, Math.max(0.55, size.width / 540)) : isTablet ? 0.84 : 1.0) * 0.88;
-
-  // Subdivided 3D curved slab geometries with real physical thickness
-  const geometries = useMemo(() => {
-    const w = 2.45 * scaleFactor;
-    const h = 1.56 * scaleFactor;
-    return createCurvedCardGeometries(w, h, scaleFactor, 0.068 * scaleFactor);
-  }, [scaleFactor]);
-
-  const radius = (isMobile ? 2.15 : isTablet ? 2.70 : 3.20) * (isMobile && size.width < 380 ? 0.9 : 1);
 
   // Frame loop: Continuous Helical Position Calculation + Depth Physics + Smooth Hover Lerps
   useFrame((_, delta) => {
@@ -374,8 +459,11 @@ function CurvedPlaneMesh({
 
     const currentScroll = scrollPosRef.current || 0;
 
-    // Linear continuous helical mapping with invariant ANGLE_STEP
-    const rel = virtualIndex - currentScroll;
+    // Seamless continuous helical wrap centered around currentScroll
+    const M = totalItems || 60;
+    const halfM = M / 2;
+    const rawDiff = virtualIndex - currentScroll;
+    const rel = ((((rawDiff + halfM) % M) + M) % M) - halfM;
     const angle = rel * ANGLE_STEP;
 
     const y = -rel * spacing;
@@ -403,38 +491,28 @@ function CurvedPlaneMesh({
 
     const isCurrentlyHovered = hoveredRef.current && !hasDraggedRef?.current;
 
-    // Smooth hover scale & normal lift physics
-    const targetScale = isCurrentlyHovered ? 1.08 : 1.0;
-    const currentScale = meshRef.current.scale.x;
-    const newScale = THREE.MathUtils.lerp(currentScale, targetScale, Math.min(1, delta * 10));
-    meshRef.current.scale.set(newScale, newScale, newScale);
+    // Depth-of-Field: blur and darken cards as they move into the background
+    const targetBlur = isCurrentlyHovered ? 0 : Math.min(1.0, Math.pow(Math.max(0, 1.0 - Math.cos(angle)), 1.2) * 1.5);
+    const targetFade = Math.max(0.40, Math.pow(Math.max(0, Math.cos(angle)), 0.6));
 
-    // Subtle normal lift pushing hovered card forward towards camera for clean depth layering
-    const targetLift = isCurrentlyHovered ? 0.18 : 0.0;
-    liftRef.current = THREE.MathUtils.lerp(liftRef.current, targetLift, Math.min(1, delta * 10));
+    // Smooth hover displacement & spring animation
+    const targetLift = isCurrentlyHovered ? 0.38 : 0;
+    liftRef.current = THREE.MathUtils.lerp(liftRef.current, targetLift, Math.min(1, delta * 12));
 
-    const sinA = Math.sin(angle);
-    const cosA = Math.cos(angle);
-    const x = sinA * (radius + liftRef.current);
-    const z = cosA * (radius + liftRef.current);
+    const effectiveRadius = radius + liftRef.current;
+    const x = Math.sin(angle) * effectiveRadius;
+    const z = Math.cos(angle) * effectiveRadius;
 
     meshRef.current.position.set(x, y, z);
     meshRef.current.rotation.set(0, angle, 0);
 
-    // Depth-based blur & fading calculations
-    const maxZ = radius;
-    const minZ = -radius;
-    const rawDepth = THREE.MathUtils.clamp((maxZ - z) / (maxZ - minZ), 0, 1);
-
-    // Smoothly fade out cards that are far above/below the active viewpoint
-    const verticalFade = Math.max(0, 1 - Math.pow(Math.min(verticalDist / 4.8, 1), 2.0));
-
-    const targetBlur = isCurrentlyHovered ? 0.0 : Math.pow(rawDepth, 1.2) * 1.0;
-    const targetFade = isCurrentlyHovered ? 1.0 : (1.0 - Math.pow(rawDepth, 1.1) * 0.70) * verticalFade;
-
-    // Smooth cinematic title fade
-    const targetTitleOpacity = isCurrentlyHovered ? 1.0 : 0.0;
-    titleOpacityRef.current = THREE.MathUtils.lerp(titleOpacityRef.current, targetTitleOpacity, Math.min(1, delta * 12));
+    // Title overlay smooth fade on hover
+    const targetOpacity = isCurrentlyHovered ? 1.0 : 0.0;
+    titleOpacityRef.current = THREE.MathUtils.lerp(
+      titleOpacityRef.current,
+      targetOpacity,
+      Math.min(1, delta * 14)
+    );
 
     if (titleMaterialRef.current) {
       titleMaterialRef.current.opacity = titleOpacityRef.current;
@@ -461,16 +539,26 @@ function CurvedPlaneMesh({
     }
   });
 
+  // Ensure all 3 materials update synchronously when texture is resolved
   useEffect(() => {
-    if (materialRef.current) {
-      materialRef.current.needsUpdate = true;
-    }
+    [frontMatRef.current, rimMatRef.current, backMatRef.current].forEach((mat) => {
+      if (mat) {
+        mat.map = texture || null;
+        mat.color.set(texture ? '#ffffff' : '#262626');
+        mat.needsUpdate = true;
+      }
+    });
   }, [texture]);
+
+  const customProgramCacheKey = useMemo(() => {
+    return () => `spiral-${album.id}-${virtualIndex}`;
+  }, [album.id, virtualIndex]);
 
   const onBeforeCompile = useMemo(() => {
     return (shader) => {
       shader.uniforms.uDepthBlur = { value: 0 };
       shader.uniforms.uDepthFade = { value: 1 };
+      shadersRef.current = shadersRef.current.filter((s) => s !== shader);
       shadersRef.current.push(shader);
 
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -549,43 +637,45 @@ function CurvedPlaneMesh({
         }}
       >
         <meshBasicMaterial
-          key={texture ? `tex-f-${texture.id}` : 'placeholder-f'}
-          ref={materialRef}
+          ref={frontMatRef}
           map={texture || null}
-          color={texture ? '#ffffff' : '#000000'}
+          color={texture ? '#ffffff' : '#262626'}
           opacity={1.0}
           transparent={false}
           side={THREE.FrontSide}
           toneMapped={false}
           onBeforeCompile={onBeforeCompile}
+          customProgramCacheKey={customProgramCacheKey}
         />
       </mesh>
 
       {/* 2. 3D Beveled Edge Rim (Wrapped Photo Border) - No Raycasting */}
       <mesh geometry={geometries.rimGeo} raycast={() => null}>
         <meshBasicMaterial
-          key={texture ? `tex-r-${texture.id}` : 'placeholder-r'}
+          ref={rimMatRef}
           map={texture || null}
-          color={texture ? '#ffffff' : '#000000'}
+          color={texture ? '#ffffff' : '#1a1a1a'}
           side={THREE.DoubleSide}
           toneMapped={false}
           transparent={false}
           opacity={1.0}
           onBeforeCompile={onBeforeCompile}
+          customProgramCacheKey={customProgramCacheKey}
         />
       </mesh>
 
       {/* 3. Back Face (Wrapped Photo Backing) - No Raycasting */}
       <mesh geometry={geometries.backGeo} raycast={() => null}>
         <meshBasicMaterial
-          key={texture ? `tex-b-${texture.id}` : 'placeholder-b'}
+          ref={backMatRef}
           map={texture || null}
-          color={texture ? '#ffffff' : '#000000'}
+          color={texture ? '#ffffff' : '#1a1a1a'}
           side={THREE.FrontSide}
           toneMapped={false}
           transparent={false}
           opacity={1.0}
           onBeforeCompile={onBeforeCompile}
+          customProgramCacheKey={customProgramCacheKey}
         />
       </mesh>
 
@@ -617,12 +707,30 @@ function SpiralCluster({
   setCurrentIndex,
   spacing,
 }) {
+  const { size } = useThree();
+  const isMobile = size.width < 640;
+  const isTablet = size.width >= 640 && size.width < 1024;
+  const scaleFactor = (isMobile ? Math.min(0.68, Math.max(0.55, size.width / 540)) : isTablet ? 0.84 : 1.0) * 0.88;
+  const radius = (isMobile ? 2.15 : isTablet ? 2.70 : 3.20) * (isMobile && size.width < 380 ? 0.9 : 1);
+
+  // Pre-generate the 3 shared geometries ONCE for all cards
+  const geometries = useMemo(() => {
+    const w = 2.45 * scaleFactor;
+    const h = 1.56 * scaleFactor;
+    return createCurvedCardGeometries(w, h, scaleFactor, 0.068 * scaleFactor);
+  }, [scaleFactor]);
+
+  const lastIndexRef = useRef(-1);
+
   useFrame(() => {
     if (validAlbums.length === 0) return;
     const currentScroll = scrollPosRef.current || 0;
     // Map current scroll position modulo validAlbums.length cleanly to the centered active album
     const naturalIndex = ((Math.round(currentScroll) % validAlbums.length) + validAlbums.length) % validAlbums.length;
-    setCurrentIndex(naturalIndex);
+    if (lastIndexRef.current !== naturalIndex) {
+      lastIndexRef.current = naturalIndex;
+      setCurrentIndex(naturalIndex);
+    }
   });
 
   return (
@@ -632,11 +740,14 @@ function SpiralCluster({
           key={item.virtualKey}
           album={item}
           virtualIndex={item.virtualIndex}
+          totalItems={coverItems.length}
           scrollPosRef={scrollPosRef}
           hasDraggedRef={hasDraggedRef}
           onSelectAlbum={onSelectAlbum}
           setHoveredAlbum={setHoveredAlbum}
           spacing={spacing}
+          geometries={geometries}
+          radius={radius}
         />
       ))}
     </group>
@@ -669,8 +780,11 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
   // Dynamically build virtual helical buffer so any number of albums (from 1 to 100+) fills the spiral view
   const coverItems = useMemo(() => {
     if (N === 0) return [];
-    // Ensure we have at least ~28-36 cards in 3D space to populate top/bottom views
-    const repeatCount = Math.max(3, Math.ceil(28 / N) + 2);
+    // Ensure we have at least ~56 cards in 3D space so that total / 2 >= 28.
+    // At |rel| >= 28, verticalDist is >= 10.6 units, well beyond the 7.2 culling threshold.
+    // This guarantees wrapping is completely off-screen and 100% invisible.
+    const minCards = 56;
+    const repeatCount = Math.max(2, Math.ceil(minCards / N));
     const items = [];
     for (let r = 0; r < repeatCount; r++) {
       validAlbums.forEach((album, idx) => {
@@ -720,16 +834,15 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
 
         velocityRef.current *= friction;
         scrollPosRef.current += velocityRef.current;
+      }
 
-        // Seamless infinite wrap-around across repeated buffer cycles
-        if (N > 0 && total > N * 2) {
-          const lowerBound = N;
-          const upperBound = total - N * 2;
-          if (scrollPosRef.current >= upperBound) {
-            scrollPosRef.current -= N;
-          } else if (scrollPosRef.current < lowerBound) {
-            scrollPosRef.current += N;
-          }
+      // Continuous infinite wrapping of scroll accumulator within [0, total)
+      if (total > 0) {
+        while (scrollPosRef.current >= total) {
+          scrollPosRef.current -= total;
+        }
+        while (scrollPosRef.current < 0) {
+          scrollPosRef.current += total;
         }
       }
 
@@ -786,14 +899,13 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
     scrollPosRef.current -= combinedDelta * dragMultiplier;
     velocityRef.current = -combinedDelta * baseVelocityMultiplier;
 
-    // Seamless wrap during dragging so it never gets stuck at boundaries
-    if (N > 0 && total > N * 2) {
-      const lowerBound = N;
-      const upperBound = total - N * 2;
-      if (scrollPosRef.current >= upperBound) {
-        scrollPosRef.current -= N;
-      } else if (scrollPosRef.current < lowerBound) {
-        scrollPosRef.current += N;
+    // Continuous infinite wrapping of scroll accumulator within [0, total)
+    if (total > 0) {
+      while (scrollPosRef.current >= total) {
+        scrollPosRef.current -= total;
+      }
+      while (scrollPosRef.current < 0) {
+        scrollPosRef.current += total;
       }
     }
 
@@ -830,7 +942,29 @@ export default function SpiralShowcase({ albums, onSelectAlbum }) {
       <div className="w-full h-full cursor-grab active:cursor-grabbing">
         <Canvas
           camera={{ position: [0, 0, 8.1], fov: 44 }}
-          gl={{ antialias: true, alpha: true }}
+          gl={{
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance',
+          }}
+          onCreated={({ gl }) => {
+            const canvasEl = gl.domElement;
+            if (canvasEl) {
+              canvasEl.addEventListener('webglcontextlost', (event) => {
+                event.preventDefault();
+                console.warn('WebGL context lost. Handling restore...');
+              });
+              canvasEl.addEventListener('webglcontextrestored', () => {
+                console.log('WebGL context restored.');
+                globalTextureCache.forEach((tex) => {
+                  if (tex) tex.needsUpdate = true;
+                });
+                globalTitleTextureCache.forEach((tex) => {
+                  if (tex) tex.needsUpdate = true;
+                });
+              });
+            }
+          }}
         >
           <RenderController />
           {/* Reduced ambient lighting for cinematic depth and contrast */}

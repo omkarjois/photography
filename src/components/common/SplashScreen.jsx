@@ -1,16 +1,20 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { soundFx } from '../../utils/audioEffects';
-import { fetchAlbumsFromFirestore } from '../../services/portfolioService';
+import { getInitialPortfolioData, extractYoutubeId } from '../../services/portfolioService';
+import { preloadSpiralTexture } from '../gallery/SpiralShowcase';
+import { preloadAllVideosInParallel } from '../../utils/videoPreloader';
 
 export default function SplashScreen({ onComplete }) {
   const [progress, setProgress] = useState(0);
   const [showLogo, setShowLogo] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
 
+  const isDataLoadedRef = useRef(false);
+  const isAllLoadedRef = useRef(false);
+  const realProgressRef = useRef(0);
   const totalAssetsRef = useRef(0);
   const loadedAssetsRef = useRef(0);
-  const minProgressRef = useRef(0);
 
   const handleEnter = useCallback(() => {
     soundFx.playClick();
@@ -36,17 +40,34 @@ export default function SplashScreen({ onComplete }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showLogo, handleEnter]);
 
-  // Background real asset loading + progress smoothing
+  // Comprehensive Data and Image asset preloading with real progress tracking
   useEffect(() => {
     let isCancelled = false;
 
-    // Collect all critical image URLs to preload
-    const criticalUrls = [
+    // Core home page visual & audio assets
+    const coreUrls = [
       '/images/logo.png',
+      '/images/Omkar.jpg',
       '/audio/ambient.mp3'
     ];
 
-    const preloadImage = (rawUrl) => {
+    const updateProgress = () => {
+      if (isCancelled) return;
+      const total = totalAssetsRef.current || 1;
+      const loaded = loadedAssetsRef.current;
+      const imageFraction = Math.min(1, loaded / total);
+
+      // 20% allocated for data download, remaining 80% for images
+      const calculated = Math.min(100, Math.round(20 + imageFraction * 80));
+      realProgressRef.current = Math.max(realProgressRef.current, calculated);
+
+      if (loaded >= total && isDataLoadedRef.current) {
+        realProgressRef.current = 100;
+        isAllLoadedRef.current = true;
+      }
+    };
+
+    const preloadStandardImage = (rawUrl) => {
       if (!rawUrl) return Promise.resolve();
       let url = rawUrl;
       if (url.includes('firebasestorage.googleapis.com')) {
@@ -56,81 +77,171 @@ export default function SplashScreen({ onComplete }) {
       return new Promise((resolve) => {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        const onFinish = () => {
+        let settled = false;
+
+        const onDone = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           if (!isCancelled) {
             loadedAssetsRef.current += 1;
-            updateRealProgress();
+            updateProgress();
           }
           resolve();
         };
-        img.onload = onFinish;
-        img.onerror = onFinish;
+
+        // Safety timeout so slow external CDNs never trap the user
+        const timer = setTimeout(onDone, 10000);
+
+        img.onload = onDone;
+        img.onerror = onDone;
         img.src = url;
       });
     };
 
-    const updateRealProgress = () => {
-      const total = totalAssetsRef.current || 1;
-      const loaded = loadedAssetsRef.current;
-      const rawPct = Math.min(100, Math.round((loaded / total) * 100));
-      minProgressRef.current = Math.max(minProgressRef.current, rawPct);
+    const preloadSpiralItem = (url) => {
+      if (!url) return Promise.resolve();
+      return new Promise((resolve) => {
+        let settled = false;
+        const onDone = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (!isCancelled) {
+            loadedAssetsRef.current += 1;
+            updateProgress();
+          }
+          resolve();
+        };
+
+        const timer = setTimeout(onDone, 10000);
+
+        preloadSpiralTexture(url)
+          .then(onDone)
+          .catch(onDone);
+      });
     };
 
-    // 1. Fetch albums and kick off parallel asset preloading
-    fetchAlbumsFromFirestore()
-      .then((cloudAlbums) => {
-        if (isCancelled) return;
-        const albumUrls = [];
+    // Subtle initial progress animation during data handshake (0 -> 18%)
+    let dataTimer = setInterval(() => {
+      if (isCancelled || isDataLoadedRef.current) {
+        clearInterval(dataTimer);
+        return;
+      }
+      if (realProgressRef.current < 18) {
+        realProgressRef.current += 1;
+      }
+    }, 40);
 
+    // 1. Fetch live data for both Home (albums) and Films (videos)
+    getInitialPortfolioData()
+      .then(([cloudAlbums, cloudVideos]) => {
+        if (isCancelled) return;
+        clearInterval(dataTimer);
+        isDataLoadedRef.current = true;
+        realProgressRef.current = Math.max(realProgressRef.current, 20);
+
+        const albumUrls = [];
+        const spiralUrls = [];
+        const filmUrls = [];
+
+        // Collect all Home page album images and WebGL textures
         if (cloudAlbums && cloudAlbums.length > 0) {
           cloudAlbums.forEach((album) => {
-            if (album.image) albumUrls.push(album.image);
-            if (album.coverImage) albumUrls.push(album.coverImage);
+            const spiralUrl = album.image || album.coverImage || album.photos?.[0]?.url;
+            if (spiralUrl) spiralUrls.push(spiralUrl);
+
+            // Any secondary photos in albums (if needed)
             if (album.photos && Array.isArray(album.photos)) {
-              album.photos.slice(0, 4).forEach((p) => {
-                if (p.url) albumUrls.push(p.url);
+              album.photos.slice(1, 3).forEach((p) => {
+                if (p.url && p.url !== spiralUrl) albumUrls.push(p.url);
               });
             }
           });
         }
 
-        const allUrls = Array.from(new Set([...criticalUrls, ...albumUrls]));
-        totalAssetsRef.current = allUrls.length;
+        // Collect all Films page video images
+        if (cloudVideos && cloudVideos.length > 0) {
+          cloudVideos.forEach((video) => {
+            if (video.image) filmUrls.push(video.image);
+            if (video.thumbnail) filmUrls.push(video.thumbnail);
+            if (video.thumbnailUrl) filmUrls.push(video.thumbnailUrl);
+            if (video.coverImage) filmUrls.push(video.coverImage);
 
-        // Load all assets in parallel
-        Promise.all(allUrls.map(preloadImage)).then(() => {
+            const ytId = extractYoutubeId(video.youtubeUrl) || (video.youtubeId ? extractYoutubeId(video.youtubeId) || video.youtubeId : '');
+            if (ytId) {
+              filmUrls.push(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
+            }
+          });
+
+          // Kick off non-blocking background video streaming
+          preloadAllVideosInParallel(cloudVideos);
+        }
+
+        const uniqueSpiralUrls = Array.from(new Set(spiralUrls.filter(Boolean)));
+        const uniqueStandardUrls = Array.from(
+          new Set([...coreUrls, ...albumUrls, ...filmUrls].filter((u) => Boolean(u && !uniqueSpiralUrls.includes(u))))
+        );
+
+        totalAssetsRef.current = uniqueStandardUrls.length + uniqueSpiralUrls.length;
+
+        if (totalAssetsRef.current === 0) {
+          realProgressRef.current = 100;
+          isAllLoadedRef.current = true;
+          return;
+        }
+
+        // Load all standard images and 3D WebGL textures in parallel
+        const standardPromises = uniqueStandardUrls.map(preloadStandardImage);
+        const spiralPromises = uniqueSpiralUrls.map(preloadSpiralItem);
+
+        Promise.all([...standardPromises, ...spiralPromises]).then(() => {
           if (!isCancelled) {
-            minProgressRef.current = 100;
+            realProgressRef.current = 100;
+            isAllLoadedRef.current = true;
           }
         });
       })
       .catch((err) => {
         console.warn('Splash asset fetch error:', err);
-        if (!isCancelled) minProgressRef.current = 100;
+        if (!isCancelled) {
+          clearInterval(dataTimer);
+          isDataLoadedRef.current = true;
+          realProgressRef.current = 100;
+          isAllLoadedRef.current = true;
+        }
       });
 
-    // 2. Smooth ticker animation loop for fluid 0 -> 100 transition
-    let currentVal = 0;
-    const interval = setInterval(() => {
+    // 2. Smooth ticker animation loop for fluid progress bar
+    let displayedVal = 0;
+    const tickerInterval = setInterval(() => {
       if (isCancelled) return;
 
-      const target = Math.max(minProgressRef.current, currentVal + Math.floor(Math.random() * 4) + 1);
+      const target = realProgressRef.current;
 
-      if (currentVal < target && currentVal < 100) {
-        currentVal = Math.min(100, currentVal + (target >= 99 ? 2 : 1));
-        setProgress(currentVal);
+      if (displayedVal < target) {
+        const diff = target - displayedVal;
+        const step = Math.max(1, Math.ceil(diff * 0.18));
+        displayedVal = Math.min(target, displayedVal + step);
+        setProgress(displayedVal);
       }
 
-      if (currentVal >= 100) {
-        clearInterval(interval);
+      // Strictly show Enter button only when ALL data and ALL images are downloaded and bar hits 100
+      if (isAllLoadedRef.current && realProgressRef.current >= 100 && displayedVal >= 100) {
+        clearInterval(tickerInterval);
         setProgress(100);
-        setShowLogo(true);
+        setTimeout(() => {
+          if (!isCancelled) {
+            setShowLogo(true);
+          }
+        }, 140);
       }
-    }, 28);
+    }, 24);
 
     return () => {
       isCancelled = true;
-      clearInterval(interval);
+      clearInterval(dataTimer);
+      clearInterval(tickerInterval);
     };
   }, []);
 

@@ -2,21 +2,60 @@
   "firestore": {
     "rules": "firestore.rules"
   },
-  "hosting": {
-    "public": "dist",
-    "predeploy": [
-      "/opt/homebrew/bin/node node_modules/vite/bin/vite.js build"
-    ],
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ]
-  }
+  "hosting": [
+    {
+      "target": "portfolio",
+      "public": "dist",
+      "predeploy": [
+        "/opt/homebrew/bin/node node_modules/vite/bin/vite.js build"
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "watch",
+      "public": "apps/watch/dist",
+      "predeploy": [
+        "/opt/homebrew/bin/node node_modules/vite/bin/vite.js build --config apps/watch/vite.config.js"
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    {
+      "target": "crm",
+      "public": "apps/crm/dist",
+      "predeploy": [
+        "/opt/homebrew/bin/node node_modules/vite/bin/vite.js build --config apps/crm/vite.config.js"
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    }
+  ]
 }

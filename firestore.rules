@@ -1,10 +1,494 @@
 rules_version = '2';
 
+// =============================================================================
+// IMPORTANT MIGRATION NOTE
+// =============================================================================
+// The existing public portfolio `/upload` Dashboard currently writes to
+// `albums`, `photos`, `videos`, and reads/deletes `messages` without Firebase
+// Authentication. Under these rules, those admin write/read operations require
+// a signed-in admin account. Migrate portfolio management into the authenticated
+// CRM app (crm.yourdomain.com) or sign in as an admin before using `/upload`.
+//
+// NOTE: Also ensure composite Firestore indexes exist for Watch/CRM queries:
+//   - channelVideos: (published ASC, createdAt DESC)
+//   - channelAlbums: (published ASC, createdAt DESC)
+//   - channelPhotos: (albumId ASC, sequence ASC)
+//   - channelComments: (videoId ASC, createdAt DESC)
+// =============================================================================
+
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// Collection: albums (public portfolio)
+// Document ID: URL-friendly slug (e.g., "{title-slug}-{year}")
+// Fields:
+//   - id: string (required, 1..150)
+//   - title: string (required, 1..200)
+//   - year: string (required, 1..20)
+//   - genre: string (required, 1..100)
+//   - image: string (required, 0..2048)
+//   - description: string (required, 0..5000)
+//   - narrativeGuidelines: string (optional, 0..5000)
+//   - number: string (required, 1..20)
+//
+// Collection: photos (public portfolio)
+// Document ID: "{albumId}_{photo-slug}"
+// Fields:
+//   - id: string (required, 1..200)
+//   - albumId: string (required, 1..150)
+//   - name: string (required, 1..200)
+//   - url: string (required, 1..2048)
+//   - description: string (optional, 0..2000)
+//   - sequence: number (required, >= 0)
+//
+// Collection: videos (public portfolio)
+// Document ID: URL-friendly slug (e.g., "{title-slug}-{year}")
+// Fields:
+//   - id: string (required, 1..150)
+//   - title: string (required, 1..200)
+//   - videoUrl: string (optional, 0..2048)
+//   - youtubeUrl: string (optional, 0..2048)
+//   - youtubeId: string (optional, 0..32)
+//   - instagramUrl: string (optional, 0..2048)
+//   - thumbnail: string (optional, 0..2048)
+//   - genre: string (optional, 0..100)
+//   - year: string (optional, 0..20)
+//   - description: string (optional, 0..5000)
+//   - originalSize: number (optional, >= 0)
+//   - compressedSize: number (optional, >= 0)
+//   - compressionRatio: number (optional, >= 0)
+//   - number: string (optional, 0..20)
+//   - createdAt: string | timestamp (optional)
+//
+// Collection: messages (public contact form inquiries)
+// Document ID: auto-generated
+// Fields:
+//   - name: string (required, 1..120)
+//   - email: string (required, valid email, <= 254)
+//   - subject: string (required, 1..200)
+//   - message: string (required, 1..5000)
+//   - createdAt: string | timestamp (required)
+//   - read: bool (required, must be false on create)
+//
+// Collection: channelMembers (Watch/CRM user profiles; contains PII)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required on create, immutable, == userId)
+//   - email: string (required on create, <= 254)
+//   - displayName: string (required on create, 0..120)
+//   - photoURL: string (optional, 0..2048)
+//   - role: string (required, 'member' | 'admin'; immutable for non-admins)
+//   - status: string (required, 'active' | 'suspended'; immutable for non-admins)
+//   - createdAt: timestamp (optional, immutable for non-admins)
+//   - lastLoginAt: timestamp (optional)
+//
+// Collection: channelVideos (Watch/CRM member videos)
+// Document ID: auto-generated
+// Fields:
+//   - title: string (required, 1..200)
+//   - description: string (optional, 0..5000)
+//   - videoUrl: string (required, 1..2048)
+//   - thumbnailUrl: string (optional, 0..2048)
+//   - storagePath: string (optional, 0..500)
+//   - thumbnailStoragePath: string (optional, 0..500)
+//   - category: string (optional, 0..100)
+//   - duration: string | number (optional)
+//   - tags: list (optional, <= 30 items)
+//   - published: bool (required)
+//   - views: int (required, >= 0; active members may only increment by +1)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: channelAlbums (Watch/CRM member photo albums)
+// Document ID: auto-generated
+// Fields:
+//   - title: string (required, 1..200)
+//   - description: string (optional, 0..5000)
+//   - coverUrl: string (optional, 0..2048)
+//   - category: string (optional, 0..100)
+//   - location: string (optional, 0..200)
+//   - year: string (optional, 0..20)
+//   - published: bool (required)
+//   - photoCount: int (required, >= 0)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: channelPhotos (Watch/CRM photos belonging to channelAlbums)
+// Document ID: auto-generated
+// Fields:
+//   - albumId: string (required, 1..128)
+//   - title: string (optional, 0..200)
+//   - caption: string (optional, 0..2000)
+//   - url: string (required, 1..2048)
+//   - sequence: number (required, >= 0)
+//   - createdAt: timestamp (optional)
+//
+// Collection: channelComments (Watch video comments)
+// Document ID: auto-generated
+// Fields:
+//   - videoId: string (required, 1..128)
+//   - text: string (required, 1..2000)
+//   - authorId: string (required, == request.auth.uid)
+//   - authorName: string (optional, 0..120)
+//   - authorPhoto: string (optional, 0..2048)
+//   - createdAt: timestamp (optional)
+//
+// =============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow read/write access to all collections for portfolio, stories, films, inquiries, and photos
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAllowedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() in [
+          'omkarjois2003@gmail.com',
+          'khushim0605@gmail.com'
+        ];
+    }
+
+    function isAdmin() {
+      return isAllowedEmail() && (
+        request.auth.token.admin == true ||
+        (
+          exists(/databases/$(database)/documents/channelMembers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/channelMembers/$(request.auth.uid)).data.role == 'admin' &&
+          get(/databases/$(database)/documents/channelMembers/$(request.auth.uid)).data.status != 'suspended'
+        )
+      );
+    }
+
+    function isActiveMember() {
+      return isAllowedEmail() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/channelMembers/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/channelMembers/$(request.auth.uid)).data.status != 'suspended'
+        )
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // =========================================================================
+    // Domain Validators
+    // =========================================================================
+
+    function isValidPortfolioAlbum(data) {
+      return hasOnlyAllowedFields([
+          'id', 'title', 'year', 'genre', 'image', 'description',
+          'narrativeGuidelines', 'number'
+        ]) &&
+        hasRequiredFields(['id', 'title', 'year', 'genre', 'image', 'description', 'number']) &&
+        isValidString(data.id, 1, 150) &&
+        isValidString(data.title, 1, 200) &&
+        isValidString(data.year, 1, 20) &&
+        isValidString(data.genre, 1, 100) &&
+        isValidString(data.image, 0, 2048) &&
+        isValidString(data.description, 0, 5000) &&
+        isValidOptionalString(data, 'narrativeGuidelines', 0, 5000) &&
+        isValidString(data.number, 1, 20);
+    }
+
+    function isValidPortfolioPhoto(data) {
+      return hasOnlyAllowedFields([
+          'id', 'albumId', 'name', 'url', 'description', 'sequence'
+        ]) &&
+        hasRequiredFields(['id', 'albumId', 'name', 'url', 'sequence']) &&
+        isValidString(data.id, 1, 200) &&
+        isValidString(data.albumId, 1, 150) &&
+        isValidString(data.name, 1, 200) &&
+        isValidString(data.url, 1, 2048) &&
+        isValidOptionalString(data, 'description', 0, 2000) &&
+        data.sequence is number && data.sequence >= 0;
+    }
+
+    function isValidPortfolioVideo(data) {
+      return hasOnlyAllowedFields([
+          'id', 'title', 'videoUrl', 'youtubeUrl', 'youtubeId',
+          'instagramUrl', 'thumbnail', 'genre', 'year', 'description',
+          'originalSize', 'compressedSize', 'compressionRatio',
+          'number', 'createdAt'
+        ]) &&
+        hasRequiredFields(['id', 'title']) &&
+        isValidString(data.id, 1, 150) &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'videoUrl', 0, 2048) &&
+        isValidOptionalString(data, 'youtubeUrl', 0, 2048) &&
+        isValidOptionalString(data, 'youtubeId', 0, 32) &&
+        isValidOptionalString(data, 'instagramUrl', 0, 2048) &&
+        isValidOptionalString(data, 'thumbnail', 0, 2048) &&
+        isValidOptionalString(data, 'genre', 0, 100) &&
+        isValidOptionalString(data, 'year', 0, 20) &&
+        isValidOptionalString(data, 'description', 0, 5000) &&
+        isValidOptionalNumber(data, 'originalSize', 0) &&
+        isValidOptionalNumber(data, 'compressedSize', 0) &&
+        isValidOptionalNumber(data, 'compressionRatio', 0) &&
+        isValidOptionalString(data, 'number', 0, 20) &&
+        (!('createdAt' in data) || isValidString(data.createdAt, 0, 64) || data.createdAt is timestamp);
+    }
+
+    function isValidContactMessage(data) {
+      return hasOnlyAllowedFields(['name', 'email', 'subject', 'message', 'createdAt', 'read']) &&
+        hasRequiredFields(['name', 'email', 'subject', 'message', 'createdAt', 'read']) &&
+        isValidString(data.name, 1, 120) &&
+        isValidEmail(data.email) &&
+        isValidString(data.subject, 1, 200) &&
+        isValidString(data.message, 1, 5000) &&
+        (isValidString(data.createdAt, 1, 64) || data.createdAt is timestamp) &&
+        data.read is bool && data.read == false;
+    }
+
+    function isValidChannelMemberCreate(data, userId) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'displayName', 'photoURL',
+          'role', 'status', 'createdAt', 'lastLoginAt'
+        ]) &&
+        hasRequiredFields(['uid', 'email', 'displayName', 'role', 'status']) &&
+        data.uid == userId &&
+        isValidString(data.email, 0, 254) &&
+        (data.email == '' || isValidEmail(data.email)) &&
+        isValidString(data.displayName, 0, 120) &&
+        isValidOptionalString(data, 'photoURL', 0, 2048) &&
+        data.role in ['member', 'admin'] &&
+        data.status in ['active', 'suspended'] &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidChannelMemberUpdate(data, userId) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'displayName', 'photoURL',
+          'role', 'status', 'createdAt', 'lastLoginAt'
+        ]) &&
+        (!('uid' in data) || data.uid == userId) &&
+        (!('email' in data) || (isValidString(data.email, 0, 254) && (data.email == '' || isValidEmail(data.email)))) &&
+        isValidOptionalString(data, 'displayName', 0, 120) &&
+        isValidOptionalString(data, 'photoURL', 0, 2048) &&
+        (!('role' in data) || data.role in ['member', 'admin']) &&
+        (!('status' in data) || data.status in ['active', 'suspended']) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidChannelVideo(data) {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'videoUrl', 'thumbnailUrl',
+          'storagePath', 'thumbnailStoragePath',
+          'category', 'duration', 'tags', 'published',
+          'views', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'videoUrl', 'published', 'views']) &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'description', 0, 5000) &&
+        isValidString(data.videoUrl, 1, 2048) &&
+        isValidOptionalString(data, 'thumbnailUrl', 0, 2048) &&
+        isValidOptionalString(data, 'storagePath', 0, 500) &&
+        isValidOptionalString(data, 'thumbnailStoragePath', 0, 500) &&
+        isValidOptionalString(data, 'category', 0, 100) &&
+        (!('duration' in data) || isValidString(data.duration, 0, 40) || (data.duration is number && data.duration >= 0)) &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 30)) &&
+        data.published is bool &&
+        data.views is int && data.views >= 0 &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidChannelAlbum(data) {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'coverUrl', 'category',
+          'location', 'year', 'published', 'photoCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'published', 'photoCount']) &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'description', 0, 5000) &&
+        isValidOptionalString(data, 'coverUrl', 0, 2048) &&
+        isValidOptionalString(data, 'category', 0, 100) &&
+        isValidOptionalString(data, 'location', 0, 200) &&
+        isValidOptionalString(data, 'year', 0, 20) &&
+        data.published is bool &&
+        data.photoCount is int && data.photoCount >= 0 &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidChannelPhoto(data) {
+      return hasOnlyAllowedFields([
+          'albumId', 'title', 'caption', 'url', 'sequence', 'createdAt'
+        ]) &&
+        hasRequiredFields(['albumId', 'url', 'sequence']) &&
+        isValidString(data.albumId, 1, 128) &&
+        isValidOptionalString(data, 'title', 0, 200) &&
+        isValidOptionalString(data, 'caption', 0, 2000) &&
+        isValidString(data.url, 1, 2048) &&
+        data.sequence is number && data.sequence >= 0 &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidChannelComment(data) {
+      return hasOnlyAllowedFields([
+          'videoId', 'text', 'authorId', 'authorName', 'authorPhoto', 'createdAt'
+        ]) &&
+        hasRequiredFields(['videoId', 'text', 'authorId']) &&
+        isValidString(data.videoId, 1, 128) &&
+        isValidString(data.text, 1, 2000) &&
+        data.authorId == request.auth.uid &&
+        isValidOptionalString(data, 'authorName', 0, 120) &&
+        isValidOptionalString(data, 'authorPhoto', 0, 2048) &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    // =========================================================================
+    // Existing Public Portfolio Collections
+    // =========================================================================
+
+    match /albums/{albumId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPortfolioAlbum(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /photos/{photoId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPortfolioPhoto(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /videos/{videoId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPortfolioVideo(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /messages/{messageId} {
+      allow read, delete: if isAdmin();
+      allow create: if isValidContactMessage(request.resource.data);
+      allow update: if false;
+    }
+
+    // =========================================================================
+    // Watch (Member Channel) & CRM (Admin Studio) Collections
+    // =========================================================================
+
+    match /channelMembers/{userId} {
+      // Strict PII separation + allowlist: only allowed emails can read their own profile; admins can list all
+      allow read: if isAllowedEmail() && (isOwner(userId) || isAdmin());
+
+      // Prevent self-escalation: self-signup is restricted to allowed emails with role='member' & status='active'
+      allow create: if isAllowedEmail() && (
+        (
+          isOwner(userId) &&
+          request.resource.data.role == 'member' &&
+          request.resource.data.status == 'active' &&
+          isValidChannelMemberCreate(request.resource.data, userId)
+        ) || (
+          isAdmin() &&
+          isValidChannelMemberCreate(request.resource.data, userId)
+        )
+      );
+
+      // Users may only update non-privileged profile fields on their own doc
+      allow update: if isAllowedEmail() && (
+        (
+          isAdmin() &&
+          isValidChannelMemberUpdate(request.resource.data, userId)
+        ) || (
+          isOwner(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'email', 'photoURL', 'lastLoginAt'
+          ]) &&
+          areImmutableFieldsUnchanged(['role', 'status', 'uid', 'createdAt']) &&
+          isValidChannelMemberUpdate(request.resource.data, userId)
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /channelVideos/{videoId} {
+      allow read: if isAdmin() || (isActiveMember() && resource.data.published == true);
+      allow create: if isAdmin() && isValidChannelVideo(request.resource.data);
+      allow update: if (
+        isAdmin() &&
+        isValidChannelVideo(request.resource.data)
+      ) || (
+        isActiveMember() &&
+        resource.data.published == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views']) &&
+        request.resource.data.views is int &&
+        resource.data.views is int &&
+        request.resource.data.views == resource.data.views + 1
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /channelAlbums/{albumId} {
+      allow read: if isAdmin() || (isActiveMember() && resource.data.published == true);
+      allow create, update: if isAdmin() && isValidChannelAlbum(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /channelPhotos/{photoId} {
+      allow read: if isActiveMember();
+      allow create, update: if isAdmin() && isValidChannelPhoto(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /channelComments/{commentId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember() && isValidChannelComment(request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin() || (isAllowedEmail() && resource.data.authorId == request.auth.uid);
+    }
+
+    // =========================================================================
+    // Default Deny
+    // =========================================================================
+
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

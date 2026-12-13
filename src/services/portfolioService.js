@@ -301,6 +301,22 @@ export const fetchVideosFromFirestore = async () => {
   }
 };
 
+// Module-level deduplicated initial data fetch for Albums and Videos
+let initialDataPromise = null;
+
+export const getInitialPortfolioData = () => {
+  if (!initialDataPromise) {
+    initialDataPromise = Promise.all([
+      fetchAlbumsFromFirestore(),
+      fetchVideosFromFirestore()
+    ]).catch((err) => {
+      console.warn("Could not fetch initial portfolio data from Firestore:", err);
+      return [defaultData || [], []];
+    });
+  }
+  return initialDataPromise;
+};
+
 // Create a new video in Firestore
 export const createVideoInFirestore = async (videoInput, currentVideos) => {
   const videoId = generateSlug(videoInput.title, videoInput.year || '2026');

@@ -1,0 +1,30 @@
+[debug] [2026-12-13T17:12:10.299Z] ----------------------------------------------------------------------
+[debug] [2026-12-13T17:12:10.306Z] Command:       /usr/local/bin/firebase /Users/omkarjois/.cache/firebase/tools/lib/node_modules/firebase-tools/lib/bin/firebase hosting:sites:create omkar-watch
+[debug] [2026-12-13T17:12:10.307Z] CLI Version:   14.25.0
+[debug] [2026-12-13T17:12:10.307Z] Platform:      darwin
+[debug] [2026-12-13T17:12:10.307Z] Node Version:  v20.18.2
+[debug] [2026-12-13T17:12:10.307Z] Time:          Sun Dec 13 2026 22:42:10 GMT+0530 (India Standard Time)
+[debug] [2026-12-13T17:12:10.308Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-12-13T17:12:10.491Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-12-13T17:12:10.492Z] > authorizing via signed-in user (omkarjois2003@gmail.com)
+[debug] [2026-12-13T17:12:10.493Z] [iam] checking project omkar-photography for permissions ["firebase.projects.get","firebasehosting.sites.update"]
+[debug] [2026-12-13T17:12:10.495Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:10.496Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:10.497Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography:testIamPermissions [none]
+[debug] [2026-12-13T17:12:10.497Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography:testIamPermissions x-goog-quota-user=projects/omkar-photography
+[debug] [2026-12-13T17:12:10.497Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-12-13T17:12:12.029Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography:testIamPermissions 200
+[debug] [2026-12-13T17:12:12.030Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-12-13T17:12:12.031Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:12.031Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:12.031Z] >>> [apiv2][query] GET https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography [none]
+[debug] [2026-12-13T17:12:12.471Z] <<< [apiv2][status] GET https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography 200
+[debug] [2026-12-13T17:12:12.472Z] <<< [apiv2][body] GET https://cloudresourcemanager.googleapis.com/v1/projects/omkar-photography {"projectNumber":"1094556315107","projectId":"omkar-photography","lifecycleState":"ACTIVE","name":"Omkar-Photography","labels":{"firebase":"enabled","firebase-core":"disabled"},"createTime":"2026-06-13T08:08:33.020Z"}
+[debug] [2026-12-13T17:12:12.473Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:12.473Z] Checked if tokens are valid: true, expires at: 1797184318695
+[debug] [2026-12-13T17:12:12.474Z] >>> [apiv2][query] POST https://firebasehosting.googleapis.com/v1beta1/projects/1094556315107/sites siteId=omkar-watch&validateOnly=true
+[debug] [2026-12-13T17:12:12.475Z] >>> [apiv2][body] POST https://firebasehosting.googleapis.com/v1beta1/projects/1094556315107/sites {"appId":""}
+[debug] [2026-12-13T17:12:16.022Z] <<< [apiv2][status] POST https://firebasehosting.googleapis.com/v1beta1/projects/1094556315107/sites 409
+[debug] [2026-12-13T17:12:16.023Z] <<< [apiv2][body] POST https://firebasehosting.googleapis.com/v1beta1/projects/1094556315107/sites {"error":{"code":409,"message":"Site `projects/1094556315107/sites/omkar-watch` already exists.","status":"ALREADY_EXISTS"}}
+[warn] ⚠  Request to https://firebasehosting.googleapis.com/v1beta1/projects/1094556315107/sites?siteId=omkar-watch&validateOnly=true had HTTP Error: 409, Site `projects/1094556315107/sites/omkar-watch` already exists. 
